@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <title>Corinthius · Orbital model</title>
+  <link rel="stylesheet" href="orrery.css">
+  <script defer src="orbits.js"></script>
+  <script defer src="elements.js"></script>
+  <script defer src="assets/surface.js"></script>
+  <script defer src="weather.js"></script>
+  <script defer src="horizon.js"></script>
+  <script defer src="coast.js"></script>
+  <script defer src="render.js"></script>
+  <script defer src="controls.js"></script>
+</head>
+<body>
+<header>
+  <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true">
+    <circle cx="20" cy="20" r="13" stroke="currentColor" fill="none"/>
+    <ellipse cx="20" cy="20" rx="20" ry="6" transform="rotate(-38 20 20)" stroke="currentColor" fill="none"/>
+    <circle cx="20" cy="20" r="4" fill="currentColor"/><circle cx="31" cy="9" r="2.5" fill="currentColor"/>
+  </svg>
+  <div><h1>Corinthius</h1><span class="sub">Orbital model</span></div>
+  <div class="spacer"></div>
+  <button id="info">Guide</button>
+  <button id="reset">Reset</button>
+  <button id="open">Open</button><input hidden type="file" accept=".json" id="file">
+  <button id="save">Save</button>
+</header>
+<main>
+  <div id="viewer">
+    <section id="scene" aria-label="Stellar system">
+      <canvas id="sky" aria-label="Orbital diagram. Select bodies below or use the inspector."></canvas>
+      <nav id="view" aria-label="View">
+        <button data-view="system">System</button>
+        <button data-view="inner">Inner</button>
+        <button data-view="orbit">Corinthius</button>
+        <button data-view="3">Giant I</button>
+        <button data-view="4">Giant II</button>
+        <button data-view="lightbox">Lightbox</button>
+      </nav>
+      <div id="satellites" hidden>
+        <button id="regular">Major moons</button>
+        <button id="swarm">Outer swarm</button>
+        <button id="pair">Moon 8</button>
+      </div>
+      <div id="legend" hidden></div>
+      <div id="homeViews" hidden>
+        <button id="solarView">1 AU</button>
+        <button id="moonView">Moon orbit</button>
+        <button id="globeView">Globe</button>
+        <button id="shoreView" title="Stand six feet above Clover Point in Victoria, BC">Victoria</button>
+      </div>
+      <button id="wide" hidden title="Hide the panels or press F">Expand</button>
+      <div id="surfaceTools" hidden>
+        <button id="dayZero" title="Pause at day zero and fit the globe">Day 0</button>
+        <button id="clouds" aria-pressed="true">Clouds</button>
+        <button id="daylight" aria-pressed="true" title="Light the visible face for inspection. Turn off for stellar lighting.">Daylight</button>
+      </div>
+      <div id="lunarTools" hidden>
+        <button id="lunarOrbit">Orbit</button>
+        <button id="lunarScale">True scale</button>
+        <button id="lunarFace">Near side</button>
+        <button id="moonLight" hidden>Daylight</button>
+      </div>
+      <div class="map-note"><span id="mapTitle"></span><span id="mapDetail"></span></div>
+      <div id="camera">
+        <span id="cameraAngle"></span>
+        <button id="out" aria-label="Zoom out">−</button><button id="fit">Fit</button>
+        <button id="in" aria-label="Zoom in">+</button>
+        <button id="above">Top</button>
+      </div>
+    </section>
+    <section id="time" aria-label="Time controls">
+      <div class="time-row">
+        <div class="transport">
+          <button id="reverse" aria-label="Play backward" title="Play backward (J)">◀</button>
+          <button id="pause" aria-label="Pause" title="Pause (K)">Ⅱ</button>
+          <button id="forward" aria-label="Play forward" title="Play forward (L)">▶</button>
+        </div>
+        <label class="time-field">Day <input id="epoch" type="number" step="any" min="-10000000" max="10000000" aria-label="Simulation day"></label>
+        <div class="transport">
+          <button id="minus" aria-label="Step back">−</button>
+          <select id="step" aria-label="Step interval">
+            <option value="0.0006944444444444445">1 min</option>
+            <option value="0.041666666666666664">1 hour</option>
+            <option value="1" selected>1 day</option><option value="30">30 days</option>
+            <option value="365.25">1 year</option>
+            <option value="365250">1,000 yr</option>
+            <option value="3652500">10,000 yr</option>
+          </select>
+          <button id="plus" aria-label="Step forward">+</button>
+        </div>
+      </div>
+      <div id="time-rate"><label for="warp">Time scale</label><input type="range" min="0" max="13" step="1" id="warp" value="6"><output for="warp" id="rateLabel"></output></div>
+    </section>
+  </div>
+  <aside aria-label="Inspector">
+    <section id="shorePanel" hidden aria-label="Victoria sky">
+      <h2 class="kicker">Victoria · British Columbia</h2>
+      <div class="shoreTitle">Clover Point</div>
+      <p class="sitePosition">48.4025° N &nbsp; 123.3489° W &nbsp; · &nbsp; 6 ft up</p>
+      <div class="shoreLine"><strong id="solarTime"></strong><span id="lightLevel"></span></div>
+      <div class="shoreLine"><span id="localSky"></span><span id="season"></span></div>
+      <div class="skips">
+        <button id="sunrise" title="Face the horizon just before the Sun rises">Sunrise</button>
+        <button id="sunset" title="Face the setting Sun just above the horizon">Sunset</button>
+        <button id="night" title="Jump to late twilight">Night</button>
+      </div>
+      <button id="watchShower" title="Seek dark skies near the next crossing and play at real time">Next visible shower <span aria-hidden="true">↗</span></button>
+      <div id="localShower"></div>
+      <div id="shoreNotice" role="status"></div>
+      <div class="shoreLine skyHead"><h2 class="kicker">Look around</h2><button id="zenith">Look up</button></div>
+      <div class="shoreLine peakControls">
+        <button id="olympus" title="Look south-southwest toward West Peak">Mt Olympus</button>
+        <button id="baker" title="Look east-northeast toward Mount Baker">Mt Baker</button>
+      </div>
+      <output id="peakInfo" hidden></output>
+      <div class="shoreLine peakSettings">
+        <label title="Show names and arrows for Mt Olympus and Mt Baker"><input type="checkbox" id="mountainArrows"> Mountain arrows</label>
+        <label title="Compare a hypothetical strong lift with the standard terrain profile"><input type="checkbox" id="lift"> Test strong refraction</label>
+      </div>
+      <canvas id="compass" width="500" height="390" aria-label="Sky compass, north up. Click to aim. The center is directly overhead."></canvas>
+      <div id="sights">
+        <div><span>Object</span><span>Bearing</span><span>Altitude</span></div>
+      </div>
+      <div class="shoreLine skySettings">
+        <label><input type="checkbox" id="localWeather"> Weather</label>
+        <label title="Show planet and Moon names through clouds. Terrain still hides labels."><input type="checkbox" id="skyNames"> Planet labels</label>
+      </div>
+      <p class="muted">Drag the view or use the arrow keys. Scroll to zoom. Click the compass or an object above the horizon to face it.</p>
+    </section>
+    <section id="lightPanel" hidden>
+      <h2 class="kicker">Stellar neighborhood</h2>
+      <select id="population" aria-label="Stellar population"></select>
+      <div class="starControl">
+        <button id="prevStar" aria-label="Previous star">−</button>
+        <label for="starId">Star #</label>
+        <input id="starId" type="number" step="1" min="1" value="1">
+        <span id="starCount"></span>
+        <button id="nextStar" aria-label="Next star">+</button>
+      </div>
+      <div id="starSummary"></div>
+      <div id="systemClass"></div>
+      <div id="binaryDetail" hidden>
+        <canvas id="binaryOrbit" width="280" height="280" aria-label="Face-on binary orbits about their center of mass"></canvas>
+        <div>
+          <span id="primaryMass"></span><span id="secondaryMass"></span>
+          <span id="binaryPeriod"></span><span id="binaryDistance"></span>
+          <div class="transport">
+            <button id="binaryBack" aria-label="Back one eighth of a binary orbit">−⅛</button>
+            <button id="binaryAhead" aria-label="Forward one eighth of a binary orbit">+⅛</button>
+          </div>
+        </div>
+      </div>
+      <canvas id="overview" width="640" height="320" aria-label="All-sky map. Click to select a neighboring star."></canvas>
+      <div class="starControl">
+        <button id="nearest">Nearest</button>
+        <button id="locate">Center star</button>
+        <button id="binaryView" hidden>Sky map</button>
+      </div>
+      <div id="gravityRow">
+        <label><input id="gravity" type="checkbox"> Mutual gravity</label>
+        <span id="gravityShift" title="Three-dimensional position difference from straight-line travel"></span>
+      </div>
+      <h2 class="kicker">Day-zero velocities · km/s</h2>
+      <div id="vectors">
+        <span></span><span>X</span><span>Y</span><span>Z</span>
+        <span>Central</span>
+        <input type="number" aria-label="Central star X velocity">
+        <input type="number" aria-label="Central star Y velocity">
+        <input type="number" aria-label="Central star Z velocity">
+        <span id="velocityId"></span>
+        <input type="number" aria-label="Selected star X velocity">
+        <input type="number" aria-label="Selected star Y velocity">
+        <input type="number" aria-label="Selected star Z velocity">
+        <span class="mean" title="Day-zero group mean, including edits" hidden>Mean</span>
+        <span class="mean" hidden></span><span class="mean" hidden></span><span class="mean" hidden></span>
+      </div>
+      <div class="starControl" id="motionChoices">
+        <label><input id="trails" type="checkbox"> 10,000 yr trails</label>
+        <button id="restoreSpeeds" title="Restore the central star and the selected neighbor">Reset pair</button>
+      </div>
+      <h2 class="kicker">From the central star</h2>
+      <dl class="coords">
+        <dt>Longitude</dt><dd id="longitude"></dd>
+        <dt>Latitude</dt><dd id="latitude"></dd>
+        <dt>X · Y · Z in ly</dt><dd id="xyz"></dd>
+        <dt>Radial velocity</dt><dd id="radialSpeed"></dd>
+        <dt>Proper motion</dt><dd id="properMotion"></dd>
+      </dl>
+      <label for="observer" class="kicker">View from</label>
+      <select id="observer"></select>
+      <dl class="coords">
+        <dt>Apparent longitude</dt><dd id="apparentLon"></dd>
+        <dt>Apparent latitude</dt><dd id="apparentLat"></dd>
+        <dt>Parallax shift</dt><dd id="parallax"></dd>
+      </dl>
+      <div class="starControl">
+        <label><input id="grid" type="checkbox"> 15° grid</label>
+        <label><input id="starLabels" type="checkbox"> Nearby labels</label>
+      </div>
+      <p class="muted">Numbers follow day-zero distance order. Velocities share a local frame and edits apply from day zero. Positive radial velocity means receding. Longitude runs from +X toward +Y. North is +Z.</p>
+    </section>
+    <div id="orbitPanel">
+    <div id="tabs">
+      <button id="motion" aria-pressed="true">Motion</button>
+      <button id="elements" aria-pressed="false">Elements</button>
+    </div>
+    <select id="body" aria-label="Selected body"></select>
+    <div id="details">
+      <canvas id="globe" width="268" height="268" aria-label="Rotating body, polar axis and reference meridian"></canvas>
+      <dl>
+        <dt>Orbit period</dt><dd id="period"></dd>
+        <dt>Orbital speed</dt><dd id="speed"></dd>
+        <dt>Rotation</dt><dd id="rotation"></dd>
+      </dl>
+    </div>
+    <div id="context"></div>
+    <section id="weather" aria-label="Annual weather" hidden>
+      <div class="weatherHead"><strong>Weather year</strong><span id="weatherSeason"></span></div>
+      <div class="weatherDate"><output id="weatherDay" for="weatherTime"></output>
+        <label><input type="checkbox" id="ground"> Hold ground</label>
+      </div>
+      <input type="range" id="weatherTime" min="0" max="365" step="0.05" aria-label="Position in weather year">
+      <div class="icePair">
+        <button id="northIce" title="Jump to peak northern sea ice"><span>North ice</span><output></output><i></i></button>
+        <button id="southIce" title="Jump to peak southern sea ice"><span>South ice</span><output></output><i></i></button>
+      </div>
+      <div class="weatherHead"><span id="stormCount"></span><span id="stormWind"></span></div>
+      <button id="centerStorm" title="Center the globe on this storm"><span></span><span aria-hidden="true">◎</span></button>
+      <div class="crossings">
+        <button id="prevStorm" aria-label="Previous storm peak">‹ Previous</button>
+        <button id="nextStorm" aria-label="Next storm peak">Next storm ›</button>
+      </div>
+    </section>
+    <section id="construction" hidden>
+      <div id="encounter">
+        <div><strong id="showerName"></strong><span id="showerStrength"></span></div>
+        <div id="showerBar"><span></span></div>
+        <div class="crossings">
+          <button id="lastShower" aria-label="Previous meteor shower">‹ Previous</button>
+          <button id="nextShower" aria-label="Next meteor shower">Next shower ›</button>
+        </div>
+        <small id="noShower" hidden>No crossing on this orbit within the clock range.</small>
+      </div>
+      <div class="ledgerTitle"><span>Rocky II</span><span id="budget"></span></div>
+      <div id="ledger">
+        <button id="toPlanet">Corinthius <span></span></button>
+        <button id="toMoon">Moon <span></span></button>
+        <button id="toL5">L5 · 99% <span></span></button>
+        <button id="toDebris">Debris · 1% <span></span></button>
+      </div>
+    </section>
+    <section id="motionPanel"><div id="parameters"></div></section>
+    <section id="elementPanel" hidden>
+      <label for="scope" class="kicker">Inventory</label>
+      <select id="scope">
+        <option value="body">Selected body</option>
+        <option value="system">Whole system</option>
+        <option value="outside">Excluding star</option>
+        <option value="available">Excluding star and gas giants</option>
+        <option value="rebuild">Rocky II redistribution</option>
+        <option value="moons3">Giant I satellites</option>
+        <option value="moons4">Giant II satellites</option>
+      </select>
+      <label id="reserveEdit" hidden><span id="reserveLabel">Assigned Earth masses</span> <input id="reserve" type="number" min="0" max="100000" step="any"></label>
+      <div id="inventory"></div>
+      <div class="bar" id="stack" aria-hidden="true"></div>
+      <label class="mapChoice">Highlight on map <select id="highlight"></select></label>
+      <label class="traceChoice"><input type="checkbox" id="trace"> Minor &amp; trace elements below 1%</label>
+      <table><thead><tr><th>Element</th><th id="unitShare">Mass %</th><th id="unitMass">Earth masses</th></tr></thead><tbody id="abundances"></tbody></table>
+      <p class="muted">Estimated bulk composition, including buried material. Trace quantities use parts per million or billion by mass. Other is unresolved. Gas clouds start with unassigned mass.</p>
+    </section>
+    <div id="display">
+      <label><input type="checkbox" id="paths" checked> Orbits</label>
+      <label><input type="checkbox" id="labels" checked> Labels</label>
+      <label><input type="checkbox" id="linear"> Linear distances</label>
+      <label><input type="checkbox" id="precession"> Precession</label>
+      <label><input type="checkbox" id="history"> Past orbits</label>
+    </div>
+    </div>
+  </aside>
+</main>
+<dialog id="guide">
+  <form method="dialog"><button>Close</button></form>
+  <h2>Corinthius and its Moon</h2>
+  <p><b>Victoria.</b> Stand six feet above a fictional, uninhabited Clover Point. The compass center is straight up. Its outer ring is the horizon. North is 0° and east is 90°. Drag or use arrow keys to look around, F to expand, Esc to return. Fit faces south across the strait. Local solar noon is when the Sun crosses the meridian. The clock follows the model, independent of Earth time zones.</p>
+  <p><b>Mountains.</b> Mt Olympus and Mt Baker point a magnified view at the respective mountain without changing the clock. Fit returns to the wide view. Mountain arrows toggles both names and pointers at any zoom. They mark the direction even when the summit is hidden. In standard air an intervening ridge just hides West Peak on Olympus. Baker’s upper snow dome clears the nearby headland. Trees, haze and the exact spot matter.</p>
+  <p>The two mountain sectors use modern USGS elevation grids and Canadian LiDAR on a fixed 6,371 km sphere. The eye is six feet above nominal sea level. Heights are grid values. Bearings are relative to true north. The default refraction coefficient is 0.13. Test strong refraction switches the terrain calculation to a hypothetical 0.50, independent of the weather. The shoreline, snow and vegetation are illustrative.</p>
+  <p><b>Light and weather.</b> Sunrise starts just before dawn breaks over the horizon. Sunset starts with the Sun 3.5° up. Night seeks 12° below the horizon. The cloud shapes and precipitation are illustrative. Weather samples the Globe cloud layer here. Switch it off to see through the clouds. Planet labels stay visible through clouds even when the Moon or a planet is hidden. Nearby lights follow the Lightbox. The faint distant star band is imagined. The compass shows geometric directions even behind trees and clouds.</p>
+  <p><b>Watching meteors.</b> Some fine grit follows descending paths through the same four crossings. Next visible shower seeks a dark interval with a radiant above the horizon, preferring clearer weather, and starts real-time playback. Illustrated streaks fan away from the incoming direction. Use slow speeds to follow them. Faster time scales can skip individual meteors.</p>
+  <p><b>Day zero.</b> Open Globe and choose Day 0 to pause over the retreating Laurentide ice sheet. Drag to turn the view. Switch off Clouds to see the land, or Daylight to follow the actual direction of the star.</p>
+  <p>The surface imagines Earth 10,000 years ago without human land use. Look for Hudson Bay under ice, Lake Agassiz at its edge, Doggerland and a greener Sahara. The shorelines, ice margins and vegetation are approximate.</p>
+  <h2>One year of weather</h2>
+  <p><b>Globe.</b> Hold ground keeps the same landscape in view while weather moves over it. Drag the year slider to scrub the seasons. Weather repeats each orbit and runs backward with the clock. Day 0 is in northern spring. The season label refers to the north.</p>
+  <p><b>Sea ice.</b> Each bar measures how far seasonal ice has advanced between its local summer minimum and winter maximum. Permanent ice remains at 0%. Click either pole to visit its maximum. Switch off Clouds to see the ice and snow more clearly.</p>
+  <p><b>Storms.</b> Select the storm to center the most intense active system, or use the arrows for storm peaks. Try one hour per second. The calendar includes 85 tropical systems. Of these, 45 reach at least 119 km/h. Eyes are enlarged for visibility.</p>
+  <p>Cloud formations move with trade winds and westerlies and evolve as the tropical rain belt migrates. This is a designed cycle based on modern Earth analogues. Tracks, winds, snow and ice are illustrative. The calendar follows mean orbital phase even after orbit edits. It does not predict climate.</p>
+  <p class="muted">An AI-assisted adaptation of NASA’s Blue Marble (Terra/MODIS, Reto Stöckli, NASA/GSFC). Earth Clouds by Solar System Scope, CC BY 4.0. Sources and modifications are in Licenses/Surface.md.</p>
+  <p>Rocky II supplied 1.32 Earth masses. Corinthius takes one Earth mass at 1 AU and its Moon takes 0.0123. The rest is split between the L5 reserve (99%) and the meteor belt (1%). Choose a ledger entry to inspect it. Motion edits are independent experiments after construction.</p>
+  <p><b>L5.</b> The reserve follows 60° behind Corinthius in its orbital plane. Station keeping is prescribed. The cloud shows stored material, with its spread exaggerated. Its gravity and internal collisions are omitted.</p>
+  <p><b>Meteor showers.</b> Dust and chunks orbit between 1 and 1.31 AU. Four inclined streams intersect the planet’s path at perihelion. Previous and Next jump to local peaks. The bar shows relative density where the planet passes through a stream, assuming a 0.006 AU half-width. Try one day per second. Moon orbit shows the encounter up close. Streaks illustrate the flow. No impact counts, atmospheric filtering or drones are simulated.</p>
+  <p><b>Moon.</b> The lunar orbit has a semimajor axis of 384,400 km and tilts 5.145° to Corinthius’s orbit around the star. The planet starts with a 24.2° tilt. The Moon’s pole leans 1.535° to the opposite side of orbital north. Both poles here refer to the plane around the star.</p>
+  <p><b>Moon orbit.</b> True scale shows both bodies circling their shared center of mass. Other views exaggerate body size and the 1 AU map also exaggerates separation. Near side looks from the center of Corinthius. Toggle Daylight for the phase lit by the star. The texture is NASA’s LRO CGI Moon Kit. Spin matches the mean lunar month, so the eccentric orbit and tilted axis reveal a small rocking motion. The month includes an average stellar tide. Individual solar perturbations and eclipses are omitted.</p>
+  <p><b>Lightbox.</b> The 4,096 neighboring systems start within 70 light-years. Numbers stay in day-zero distance order. Nearest finds the closest system at the current time. Drag to turn, scroll to zoom, or pick a system on either map. Fit centers your selection. The oval shows the whole sky with 0° at center and north up.</p>
+  <p><b>Gravity.</b> All system centers pull on one another, including our single central star. The offset shows how far the selected center has moved from its straight-line prediction relative to our star. Nearby forces update every 16 years, distant forces every 2,048 years. A 1,000 AU softening length limits extreme accelerations between systems. Close encounters are approximate.</p>
+  <p><b>Binary stars.</b> The 1,024 pairs each have one number. The sky follows their center of mass. The magnified diagram looks down on the orbital plane. The cross marks the center of mass. Use ±⅛ to step the whole clock by an eighth of that pair’s period. Each pair follows a two-body orbit even with external gravity off. The model omits tidal disruption and exchanges between pairs.</p>
+  <p><b>Moving groups.</b> Each of eight groups starts in a shared region with a common drift and small velocity differences. Mint circles mark fellow members. Choosing a group dims other systems. The − and + buttons browse matching systems. Mean shows the average starting velocity of the selected group. Editing one member does not force the rest to follow.</p>
+  <p><b>Stellar motion.</b> Velocities share a local frame with our star at its origin on day zero. Editing a component recalculates motion from day zero. Reset pair restores both displayed vectors. Trails connect current centers to their positions 10,000 years earlier, holding the observer’s orbital offset fixed.</p>
+  <p><b>Reading the sky.</b> Proper motion is angular speed relative to our star. Positive radial velocity indicates recession. Change the observer for parallax. Stellar masses, velocities and colors are illustrative. The original systems remain in the catalog beyond 70 light-years. The model omits new arrivals, galactic tides and light travel time.</p>
+  <p><b>Explore.</b> Drag the sky to rotate the view and scroll to zoom. Click a body or select it in the inspector. Choose a giant’s view to explore its moons. Fit restores the framing.</p>
+  <p><b>Time.</b> Use J, K and L for reverse, pause and forward. Space toggles playback. Enter a day or step by the chosen interval to stop at an exact instant. Try one hour per second for spin and one year per second for the outer system.</p>
+  <p><b>Moons.</b> Choose a giant to see its major moons and ring shepherds. Outer swarm shows inclined and captured satellites. Select Moon 8’s close view to see the pair orbit its center of mass, or the small submoon at Giant II. Orbital distances in the pair view are relative to this center.</p>
+  <p><b>Orbits.</b> Mass sets the two-body period. Orbit rate multiplies mean motion. Zero stops motion along the ellipse. Speeds exclude precession. The initial 1∶2∶4 periods at Giant I and 2∶3 and 1∶2 pairs at Giant II are prescribed. Neither resonance locking nor shepherd confinement is integrated. No collisions or stability estimates.</p>
+  <p><b>Tidal heat.</b> For nearly circular synchronous major moons, the estimated surface flux assumes a uniform tidal response k₂/Q of 0.003 and a radius inferred from mass and material. It does not drive orbital or geological evolution.</p>
+  <p><b>Angles.</b> Inclination and ascending node orient the orbital plane. Periapsis sets the direction of closest approach. Phase sets the mean anomaly on day zero. Tilt is relative to orbital north. Negative spin reverses rotation. The dotted line marks a meridian.</p>
+  <p><b>Slow motion.</b> Precession adds illustrative apsidal and nodal drift, spin-axis precession and nutation. Past orbits overlays earlier orientations of the selected orbit over half an apsidal cycle. The star’s changing spots follow a proposed 11.5-year cycle. At high time scales, fast motion can appear reversed.</p>
+  <p><b>Scale.</b> Body sizes are exaggerated. The Corinthius views use linear distance. Other maps compress distances by default. The giants’ moon inclinations use the host’s equator. Ring particles and belt grains are tracers.</p>
+  <p><b>Elements.</b> Inspect a body or region. Halos scale against the richest modeled material for that element. The trace filter shows named elements below 1% by mass. Rock and metal use approximate Earth mantle and core abundances. Gas uses a diluted mixture. These are fictional estimates. No isotope breakdown or recovery losses are modeled.</p>
+  <p><b>Belt dwarf.</b> Find it in Inner or System. It starts with 4% of the asteroid belt’s original mass, drawn from carbonaceous material. The belt total includes the dwarf. Edit loose debris in Elements and the dwarf itself in Motion. Tracers within a belt have equal weights. Loose belt, ring and gas inventories have no gravitational effects. Radiation is excluded.</p>
+  <p><b>Experiments.</b> Rewinding follows the current settings. Save a local file before changing them if you want to return to an earlier version. Open restores it paused.</p>
+</dialog>
+</body>
+</html>
