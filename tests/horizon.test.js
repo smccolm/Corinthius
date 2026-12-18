@@ -69,6 +69,41 @@ test('compass, camera and inverse rays agree at the zenith and across north',()=
   assert.ok(south.project(H.direction(200,4)).x>400);
   assert.ok(south.project(H.direction(180,20)).y<300);
 });
+test('Clover Point labels include faint and closely spaced planets in full daylight',()=>{
+  const s=model();
+  s.day=14572.99046;
+  const st=H.sample(s),cam=H.camera(187,49,.96,807,778);
+  assert.ok(st.sun.alt>30);
+  const labels=H.skyLabels(st.objects,cam,807,778,name=>name.length*7);
+  assert.deepEqual(labels.map(t=>t.name).sort(),['Giant I','Protoplanet I','Rocky I','Sun']);
+});
+test('stack overlapping names, keep edge labels clear of controls and omit objects outside the sky view',()=>{
+  const cam=H.camera(180,5,1,320,240);
+  const body=(name,az,alt)=>({name,apparent:alt,size:.01,glow:0,dir:H.direction(az,alt)});
+  const objects=['Giant I','Giant II','Moon'].map(name=>body(name,180,1));
+  objects.push({...body('Rocky I',200,30),dir:cam.ray(319,1)},body('below',180,-1),body('behind',0,5));
+  const boxes=[{left:200,right:320,top:0,bottom:50}];
+  const labels=H.skyLabels(objects,cam,320,240,name=>name.length*7,boxes);
+  assert.deepEqual(labels.map(t=>t.name),['Giant I','Giant II','Moon','Rocky I']);
+  for(const {tx,ty,width} of labels){
+    const left=tx,right=tx+width,top=ty-8,bottom=ty+8;
+    assert.ok(left>=0&&right<=320&&top>=0&&bottom<=240);
+    for(const b of boxes)assert.ok(right<=b.left||left>=b.right||bottom<=b.top||top>=b.bottom);
+    boxes.push({left,right,top,bottom});
+  }
+});
+test('the Waterline preset frames the Port Angeles skyline at wide angle',()=>{
+  const {az,alt,zoom}=H.waterline;
+  const port=O.direction(-123.44,48.125),up=O.direction(H.site.lon,H.site.lat);
+  const east=O.direction(H.site.lon+90,0),north=H.cross(up,east);
+  near(az,O.wrap(Math.atan2(H.dot(port,east),H.dot(port,north))/O.deg),.01);
+  const profile=H.profile(H.peaks[0],false),cam=H.camera(az,alt,zoom,807,778);
+  assert.ok(H.relief(profile,az,1.69)>0);
+  assert.equal(H.relief(profile,az,1.73),0);
+  near(cam.fov,100,.5);
+  const sea=cam.project(H.direction(az,0)),crest=cam.project(H.direction(az,1.71));
+  near(sea.y-crest.y,10,.2);
+});
 test('the Sun rises to the northeast in summer and southeast in winter',()=>{
   for(const day of [60,244]){
     const s={...model(),day};

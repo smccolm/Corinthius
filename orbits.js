@@ -130,6 +130,7 @@ const Orbits = (() => {
   const kgEarth=earthGM*1e9/6.67430e-11;
   const massEarth=b=>b.mass*(b.id ? 1 : sunGM/earthGM);
   function radiusKm(b){
+    if(!b.id)return 695700;
     if(b.moon)return 6371*Math.cbrt(b.mass);
     if(b.family==='lunar')return 1737.4*Math.cbrt(b.mass/rebuild.moon);
     if(b.kind==='gas')return (b.id===3 ? 70400 : 60300);
@@ -249,6 +250,47 @@ const Orbits = (() => {
     const offset=f=>center.map((x,i)=>x+delta[i]*f/AU);
     return {planet:offset(-mu),moon:offset(1-mu),center,delta,mu};
   }
+  // The overview fits the orbits at apoapsis. Its physical scale stays
+  // fixed through rotation and playback, including when a moon is selected.
+  function systemExtentKm(sys){
+    return AU*Math.max(48,...sys.bodies.filter(b=>!b.parent).map(b=>b.a*(1+b.e)));
+  }
+  // Resolve the hierarchy in kilometres, in parent-before-child order.
+  // A paired primary's Kepler ellipse describes the pair's barycenter.
+  function systemFrame(sys){
+    const entries=sys.bodies.map(b=>({b,st:state(b,sys),radius:radiusKm(b)}));
+    const zero=[0,0,0];
+    for(const entry of entries){
+      const {b,st}=entry,parent=entries[b.parent];
+      entry.origin=b.parent?parent.pos:zero;
+      entry.unit=b.parent?1:AU;
+      if(b.parent&&parent.barycenter){
+        entry.origin=parent.barycenter;
+        entry.unit=parent.b.mass/(parent.b.mass+b.mass);
+      }
+      entry.pos=entry.origin.map((x,i)=>x+st.pos[i]*entry.unit);
+      const child=entries[b.moon??b.companion];
+      if(child){
+        const mu=child.b.mass/(b.mass+child.b.mass);
+        entry.barycenter=entry.pos;
+        entry.pos=entry.pos.map((x,i)=>x-child.st.pos[i]*mu);
+      }
+    }
+    return entries;
+  }
+  function systemProjection(sys,selected,zoom,fitRadius,cam){
+    const entries=systemFrame(sys),kmPerPixel=systemExtentKm(sys)/(fitRadius*zoom);
+    // Keep the star centered at Fit, then ease the selected body into
+    // the center as the field narrows. Subtract before rotating for precision.
+    const follow=1-1/Math.max(1,zoom)**2;
+    const center=entries[selected].pos.map(x=>x*follow);
+    const project=pos=>cam(pos.map((x,i)=>(x-center[i])/kmPerPixel));
+    for(const entry of entries){
+      entry.xyz=project(entry.pos);
+      entry.r=entry.radius/kmPerPixel;
+    }
+    return {entries,kmPerPixel,project};
+  }
   const dustDay = sys => sys.dustOffset + sys.day * Math.sqrt(sys.bodies[0].mass);
   // Rebase at the current instant. Changing a clock rate must never teleport a body.
   function edit(sys,b,key,value) {
@@ -365,12 +407,13 @@ const Orbits = (() => {
     }
     return null;
   }
+  const beltRanges=[[2.16,3.88],[29,46]];
   // Circular tracer particles, with fixed orbital planes and reproducible initial phases.
   function belts() {
     const rng = random(4477), chemistry=random(27451), result = [];
     for (const outer of [false,true]) {
       for (let j=0; j<(outer ? 2300 : beltCount); j++) {
-        const a = outer ? 29 + 17*rng() : 2.16 + 1.72*rng();
+        const [lo,hi]=beltRanges[Number(outer)],a=lo+(hi-lo)*rng();
         const axes = frame({inc:(rng()-.5)*(outer ? 13 : 7),node:rng()*360,peri:0});
         const n = 86400 * Math.sqrt(sunGM/(a*AU)**3);
         result.push({outer,a,axes,n,phase:rng()*TAU,size:.4+1.4*rng()**3,mix:chemistry()});
@@ -566,7 +609,7 @@ const Orbits = (() => {
   return {create, period, frame, axesAt, apsidalYears, spinAxes, sunspots, rings, heat, radiusKm, kgEarth, massEarth,
     beltMass, dwarfShare, direction, bearing, sightline, separation, neighborhood, AUperLy,kmPerLy,
     velocityOf, relativePosition, stellarMotion, stellarGravity, binaryState,
-    eccentric, point, angle, rotation, state, edit, lunarPair,
+    eccentric, point, angle, rotation, state, edit, lunarPair,systemExtentKm,systemProjection,beltRanges,
     rebuild,residue,l5,streams,debris,grainPosition,shower,crossingDay,streamVelocity,
     dustDay, belts, random, deg, TAU, wrap, AU};
 })();

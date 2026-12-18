@@ -5,6 +5,9 @@ const Horizon=(()=>{
   const W=typeof module==='undefined'?Weather:require('./weather.js');
   const {deg,wrap}=O;
   const site={lat:48+24/60+9/3600,lon:-(123+20/60+56/3600),height:6*.3048};
+  // Level, wide view toward the Port Angeles waterfront (48.125 N, 123.44 W).
+  // The same perspective applies to the terrain, sea and sky.
+  const waterline={az:192.36,alt:-1,zoom:.65};
   // The skyline tables contain frontmost terrain, including intervening
   // ridges. Both profiles are for this site at six feet on a 6371 km globe.
   const terrain=typeof module==='undefined'?OlympicTerrain:require('./assets/surface.js');
@@ -55,6 +58,68 @@ const Horizon=(()=>{
     return {pos,local,north,east,up,pair,offset,sun,solarHour,
       dip:Math.acos(radius/(radius+site.height/1000))/deg};
   }
+  // Victoria Harbour 07120, TICON-4. Metres and Greenwich phase lags
+  // already include the local response. Do not add site longitude again.
+  // Project the degree-two tide onto the rotating equator, so edited
+  // orbits, declination, nodal motion and spin all affect the water.
+  const tilt=23.44*deg,ci=Math.cos(tilt),si=Math.sin(tilt);
+  function response(metres,lag,normal){
+    const gain=metres/normal,angle=lag*deg;
+    return (x,y)=>gain*(x*Math.cos(angle)+y*Math.sin(angle));
+  }
+  const k1=response(.6362,269.54,si*ci/2),o1=response(.3740,248.09,si*(1+ci)/4),
+    p1=response(.1985,267.03,si*(1+ci)/4),m2=response(.3716,317.36,((1+ci)/2)**2),
+    s2=response(.1052,333.38,((1+ci)/2)**2);
+  function tide(sys,day=sys.day){
+    const s=day===sys.day?sys:{...sys,day},b=s.bodies[2],moon=s.bodies[b.moon];
+    const [i,j,pole]=O.spinAxes(b,s),theta=O.rotation(b,s)*deg;
+    const ct=Math.cos(theta),st=Math.sin(theta);
+    // Equatorial coordinates at the prime meridian, positive hour angle west.
+    const west=i.map((v,k)=>st*v-ct*j[k]),south=i.map((v,k)=>ct*v+st*j[k]);
+    function force(body,reference,mass,kShare,diurnal,twice){
+      const {pos,axes}=O.state(body,s),normal=axes[2],r=Math.hypot(...pos);
+      const x=dot(south,pos)/r,y=dot(west,pos)/r,z=dot(pole,pos)/r;
+      // The orbit-mean part of z*(x,y) rotates once per sidereal day.
+      // Split that K1 term between lunar and stellar forcing. The rest
+      // varies with the body's argument of latitude (O1 or P1).
+      const c=-.5*dot(pole,normal),kx=c*dot(south,normal),ky=c*dot(west,normal);
+      const daily=kShare*k1(kx,ky)+diurnal(x*z-kx,y*z-ky);
+      return mass*(reference/r)**3*(daily+twice(x*x-y*y,2*x*y));
+    }
+    // Reversing the star-to-planet vector leaves all quadratic terms intact.
+    const lunar=force(moon,384400,moon.mass/O.rebuild.moon,.685,o1,m2);
+    const solar=force(b,1,s.bodies[0].mass,.315,p1,s2);
+    return (lunar+solar)*Math.cbrt(b.mass);
+  }
+  // Heights relative to mean water. Sample around 'now' as well as ahead,
+  // so a turn a few seconds away cannot slip between the first two samples.
+  function tideTable(sys){
+    const b=sys.bodies[2],m=sys.bodies[b.moon];
+    const speed=Math.max(1,Math.abs(b.spin),b.rate/O.period(b,sys.bodies),m.rate/O.period(m,sys.bodies));
+    const count=Math.min(720,Math.ceil(96*speed)),step=1/count;
+    const level=t=>tide(sys,sys.day+t),points=[level(0)];
+    const rise=level(step/16)-level(-step/16);
+    const table={height:points[0],trend:Math.abs(rise)<.00002?0:Math.sign(rise),points,high:null,low:null};
+    let left=level(-step),mid=points[0];
+    for(let n=1;n<=count*2;n++){
+      const right=level(n*step);
+      if(n<=count)points.push(right);
+      const sign=mid>left&&mid>=right?1:mid<left&&mid<=right?-1:0;
+      const kind=sign>0?'high':'low';
+      if(sign&&!table[kind]){
+        let a=(n-2)*step,z=n*step;
+        for(let k=0;k<25;k++){
+          const x=(2*a+z)/3,y=(a+2*z)/3;
+          if(sign*(level(x)-level(y))<0)a=x;else z=y;
+        }
+        const t=(a+z)/2;
+        if(t>1/86400&&sys.day+t<=1e7)table[kind]={day:sys.day+t,height:level(t)};
+      }
+      if(n>=count&&table.high&&table.low)break;
+      left=mid;mid=right;
+    }
+    return table;
+  }
   // Local apparent coordinates use a small horizon refraction approximation.
   // Geometric altitudes are retained for twilight and lighting calculations.
   function locate(vector,radius,name,id){
@@ -76,7 +141,7 @@ const Horizon=(()=>{
   function sample(sys){
     const obs=observer(sys),{local,pair,offset,pos}=obs;
     const b=sys.bodies[2],m=sys.bodies[b.moon];
-    const sun=locate(local(scale(pos,-O.AU)),695700,'Sun',0);
+    const sun=locate(local(scale(pos,-O.AU)),O.radiusKm(sys.bodies[0]),'Sun',0);
     const moonVector=diff(pair.delta,offset);
     const moon=locate(local(moonVector),O.radiusKm(m),'Moon',m.id);
     moon.light=unit(scale(pair.moon,-1));
@@ -95,7 +160,7 @@ const Horizon=(()=>{
   }
   // The globe weather fields use pixel centers. Interpolate between two
   // rows so the local sample is independent of the preview's zoom level.
-  function conditions(field,weather){
+  function conditions(field,weather,solarHour=12){
     let cloud=.28;
     if(field){
       W.prepare(field,weather,true);
@@ -103,11 +168,24 @@ const Horizon=(()=>{
       const i=Math.floor(y),v=y-i;
       cloud=(1-v)*W.cover(field,field.rows[i],x,i)+v*W.cover(field,field.rows[i+1],x,i+1);
     }
-    const winter=weather.north;
-    const rain=smooth((cloud-.52)/.33);
-    const snow=winter>.89&&Math.cos(33*weather.phase)>.52;
-    return {cloud,rain,snow,description:rain>.15?(snow?'Snow':'Rain'):cloud>.49?'Overcast':
-      cloud>.26?'Broken cloud':cloud>.095?'Scattered cloud':'Mostly clear'};
+    // Maritime seasonal lag and afternoon sea breeze. All changes depend
+    // on the sampled clock, including gusts and the passage of a front.
+    const {phase:p,front:f}=weather,storm=f.intensity;
+    if(!field)cloud+=storm*(1-cloud);
+    const summer=.5+.5*Math.cos(p-1.53),afternoon=Math.cos((solarHour-15)*Math.PI/12);
+    const gust=.5+.25*Math.sin(137*p)+.25*Math.cos(331*p+1);
+    const breeze=summer*(.5+.5*afternoon);
+    const temperature=4.5+12*summer+(2.8+1.2*summer)*afternoon*(1-.7*cloud)+
+      2.9*Math.sin(18*p)+1.7*Math.cos(49*p)-3.3*storm;
+    const wind=3+12*gust+12*breeze+(30+17*gust)*storm;
+    const from=wrap(258+39*Math.sin(24*p)+28*Math.sin(71*p)-storm*(140-164*f.shift));
+    const pressure=1016+5*Math.sin(17*p)+4*Math.cos(32*p)-29*storm;
+    const rain=clamp(smooth((cloud-.53)/.37)*(.34+.35*gust)+.85*storm**2);
+    const snow=temperature<1;
+    const fog=smooth((14-wind)/10)*smooth((cloud-.18)/.39)*smooth((.16-afternoon)/.9);
+    const description=rain>.12?(snow?'Snow':rain>.68?'Heavy rain':rain>.34?'Rain':'Drizzle'):
+      fog>.32?'Sea fog':cloud>.59?'Overcast':cloud>.26?'Broken cloud':cloud>.095?'Scattered cloud':'Mostly clear';
+    return {cloud,rain,snow,fog,wind,from,temperature,pressure,description};
   }
   // Clockwise from north. Perspective projection and its inverse share
   // one camera basis, including at the zenith and across azimuth zero.
@@ -123,6 +201,41 @@ const Horizon=(()=>{
       return unit(forward.map((d,i)=>d+((x-w/2)*right[i]+(h/2-y)*up[i])/f));
     }
     return {forward,right,up,f,project,ray,fov:2*Math.atan(w/(2*f))/deg};
+  }
+  // Labels are a pointing aid. Determine them from apparent positions alone,
+  // independent of the visibility of the bodies in the rendered sky.
+  function skyLabels(objects,cam,w,h,measure,reserved=[]){
+    const targets=[];
+    for(const b of objects){
+      if(b.apparent+b.size<0)continue;
+      const p=cam.project(b.dir);
+      if(!p||p.x<0||p.x>=w||p.y<0||p.y>=h)continue;
+      const r=Math.max(4,cam.f*Math.tan(b.size*deg)/p.depth+3);
+      targets.push({name:b.name,x:p.x,y:p.y,r});
+    }
+    const blocked=[...reserved,...targets.map(({x,y,r})=>({left:x-r,top:y-r,right:x+r,bottom:y+r}))];
+    for(const t of targets){
+      const width=measure(t.name);
+      const overlaps=box=>blocked.some(b=>box.left<b.right&&box.right>b.left&&box.top<b.bottom&&box.bottom>b.top);
+      // Try either side, then stack nearby names instead of dropping one.
+      let box;
+      for(let row=0;row<h/10;row++){
+        const y=t.y+Math.ceil(row/2)*(row%2?-20:20);
+        if(y<12||y>h-12)continue;
+        for(const x of [t.x+t.r+6,t.x-t.r-6-width,t.x-width/2]){
+          const left=Math.max(7,Math.min(w-width-7,x));
+          const option={left:left-3,right:left+width+3,top:y-9,bottom:y+9};
+          if(!overlaps(option)){box=option;break;}
+        }
+        if(box)break;
+      }
+      // A very small canvas can run out of space. Keep the name in frame.
+      t.tx=box?box.left+3:Math.max(5,Math.min(w-width-5,t.x));
+      t.ty=box?box.top+9:Math.max(10,Math.min(h-10,t.y));
+      t.width=width;
+      if(box)blocked.push(box);
+    }
+    return targets;
   }
   function at(sys,day){return {...sys,day};}
   // Start before the upper limb emerges in the morning, or a little
@@ -170,8 +283,8 @@ const Horizon=(()=>{
         if(obs.sun[2]>-.14)continue;
         const r=radiants(s,obs,ev)[0];
         if(!r)continue;
-        const {cloud}=conditions(field,W.sample(s));
-        const score=r.strength*Math.sqrt(r.dir[2])*(1-.88*cloud)*smooth(-obs.sun[2]*5);
+        const {cloud,fog}=conditions(field,W.sample(s),obs.solarHour);
+        const score=r.strength*Math.sqrt(r.dir[2])*(1-.88*cloud)*(1-.8*fog)*smooth(-obs.sun[2]*5);
         if(score>best){best=score;time=day;}
       }
       if(time!==null)return time;
@@ -201,7 +314,7 @@ const Horizon=(()=>{
     }
     return list;
   }
-  return {site,peaks,profile,relief,dot,cross,unit,clamp,smooth,direction,angles,observer,sample,conditions,
-    camera,sunlightEvent,showerNight,trails};
+  return {site,waterline,peaks,profile,relief,dot,cross,unit,clamp,smooth,direction,angles,observer,tide,tideTable,sample,conditions,
+    camera,skyLabels,sunlightEvent,showerNight,trails};
 })();
 if(typeof module!=='undefined')module.exports=Horizon;

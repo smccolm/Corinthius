@@ -354,7 +354,7 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
     textures.set(b.id,tex);
     return tex;
   }
-  function sphere(ctx,b,st,x,y,r,cam,light,guide=false) {
+  function sphere(ctx,b,st,x,y,r,cam,light,guide=false,physical=false) {
     const [east,other,axis]=st.spinFrame.map(cam);
     const n=guide ? 206 : Math.max(12,Math.ceil(r>110?Math.min(r*2*devicePixelRatio,760):r*3));
     const levels=b.moon?maps:b.family==='lunar'?lunarMaps:null;
@@ -393,13 +393,13 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
       for(let k=0;k<3;k++) pixels[off+k]=tex[idx+k]*luminosity+rim;
     }
     paint.putImageData(image,0,0);
-    if (!b.id && !guide) {
+    if (!b.id && !guide && !physical) {
       const halo=ctx.createRadialGradient(x,y,r*.7,x,y,4.5*r);
       halo.addColorStop(0,'#ffdf9de0');halo.addColorStop(.12,'#ffa6365e');
       halo.addColorStop(.45,'#ff96261b');halo.addColorStop(1,'#ffa23900');
       ctx.fillStyle=halo;ctx.fillRect(x-5*r,y-5*r,10*r,10*r);
     }
-    if(b.moon){
+    if(b.moon&&!physical){
       ctx.save();ctx.shadowColor='#63c9ff9e';ctx.shadowBlur=r>110?Math.min(17,r*.05):r*.16;
       ctx.drawImage(sprite,x-r,y-r,r*2,r*2);ctx.restore();
     }else ctx.drawImage(sprite,x-r,y-r,r*2,r*2);
@@ -419,7 +419,7 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
   }
 
   // Draw the far half, then the opaque planet, then the near half.
-  function ringBands(b,st,x,y,cam,project,near,highlight){
+  function ringBands(b,st,x,y,cam,project,near,highlight,physical=false){
     const ring=Orbits.rings[b.id];
     const [u,v]=st.spinFrame.map(cam);
     const start=Math.atan2(-u[2],v[2])+(near?0:Math.PI);
@@ -428,11 +428,12 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
     g.strokeStyle=highlight||ring.color;
     const r0=project(ring.inner),r1=project(ring.outer);
     const n=36;
-    g.lineWidth=Math.max(.8,(r1-r0)/n+.2);
+    g.lineWidth=physical?(r1-r0)/(n+1):Math.max(.8,(r1-r0)/n+.2);
     for(let j=0;j<=n;j++){
       if(j===9||j===24||j===25)continue;
       g.globalAlpha=.28+.24*Math.cos(j*1.63)**2+.28*(j>10&&j<23);
-      g.beginPath();g.arc(0,0,r0+j*(r1-r0)/n,start,start+Math.PI);g.stroke();
+      const radius=physical?r0+(j+.5)*g.lineWidth:r0+j*(r1-r0)/n;
+      g.beginPath();g.arc(0,0,radius,start,start+Math.PI);g.stroke();
     }
     g.restore();
   }
@@ -466,10 +467,185 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
     }
     g.restore();
   }
-  let hit=[],coast;
+  // Keep the visible part of an orbit smooth even when a planet fills
+  // the screen. The chord error bound also lets us reject distant arcs.
+  function scalePath(entry,axes,cam,project,kmPerPixel,cx,cy,w,h){
+    const {b,unit,origin}=entry,a=b.a*unit/kmPerPixel;
+    if(a<2)return;
+    const [ox,oy]=project(origin),u=cam(axes[0]),v=cam(axes[1]);
+    const minor=a*Math.sqrt(1-b.e*b.e);
+    const pos=t=>{
+      const x=a*(Math.cos(t)-b.e),y=minor*Math.sin(t);
+      return [cx+ox+u[0]*x+v[0]*y,cy-oy-u[1]*x-v[1]*y];
+    };
+    function arc(t,step,p,q){
+      const err=a*step*step/8,pad=err+2;
+      if(Math.max(p[0],q[0]) < -pad || Math.min(p[0],q[0])>w+pad ||
+         Math.max(p[1],q[1]) < -pad || Math.min(p[1],q[1])>h+pad)return;
+      if(err<.25){g.moveTo(...p);g.lineTo(...q);return;}
+      const half=step/2,mid=pos(t+half);
+      arc(t,half,p,mid);arc(t+half,half,mid,q);
+    }
+    g.beginPath();
+    arc(0,TAU,pos(0),pos(TAU));
+    g.stroke();
+  }
+
+  // Names are clickable even when the body itself occupies a fraction of
+  // a pixel. Fan the inner names out to either side in projected y order.
+  function scaleLabels(marks,selected,cx,cy,top,w,h,key,ink){
+    const margin=12,bottom=h-62;
+    g.save();
+    g.font='500 12px "Segoe UI", sans-serif';g.textBaseline='middle';
+    const names=[];
+    for(const p of marks){
+      const {b,x,y,span}=p;
+      if(x<0||x>w||y<top-10||y>bottom+10)continue;
+      const text=b.name.split(' · ').at(-1),width=g.measureText(text).width;
+      // Keep the fast inner bodies in fixed slots while they are clustered.
+      // Sorting them at every conjunction makes the names trade places.
+      const cluster=Math.hypot(x-cx,y-cy)<18&&span<3;
+      let side=x>=cx-1?1:-1,ty=y;
+      if(cluster){
+        if(b.id===1||b.reserve){side=-1;ty=cy+(b.reserve?11:-11);}
+        if(b.id===0||b.id===2){side=1;ty=cy+(b.id===0?-11:11);}
+      }
+      if(cx-Math.abs(x-cx)<width+span+40)side=-side;
+      const target=x+side*(span+26);
+      const anchor=Math.max(margin,Math.min(w-margin-width,target-(side<0?width:0)));
+      const near=Math.abs(x-cx)<90&&span<8;
+      const inset=Math.min(140,cx*.45,cx-width-margin);
+      const left=near?cx+(side>0?inset:-inset-width):anchor;
+      const color=b===selected?'#95f6d9':b.reserve||!b.id?'#ffda92':'#c6d9ea';
+      names.push({...p,side,text,color,left,right:left+width,ty});
+    }
+    names.sort((a,b)=>a.ty-b.ty);
+    for(const side of [-1,1]){
+      const column=names.filter(p=>p.side===side);
+      const spacing=Math.min(22,(bottom-top)/Math.max(1,column.length-1));
+      // Merge overlapping runs until every label fits the column.
+      const runs=[];
+      for(const [i,p] of column.entries()){
+        let sum=p.ty-i*spacing,count=1;
+        while(runs.length&&runs.at(-1).mean>sum/count){
+          const prev=runs.pop();sum+=prev.sum;count+=prev.count;
+        }
+        runs.push({sum,count,mean:sum/count});
+      }
+      let i=0;
+      for(const {mean,count} of runs){
+        const first=Math.max(top,Math.min(mean,bottom-(column.length-1)*spacing));
+        for(let j=0;j<count;j++,i++)column[i].ty=first+i*spacing;
+      }
+    }
+    for(const p of names){
+      const {b,x,y,side,left,right,ty,color,span}=p;
+      const end=side>0?left-6:right+6,elbow=end-side*10;
+      const angle=Math.atan2(ty-y,elbow-x),gap=span+3;
+      if(gap>Math.hypot(ty-y,elbow-x))continue;
+      g.strokeStyle=color;g.globalAlpha=b===selected?.95:.58;g.lineWidth=1;
+      g.beginPath();
+      g.moveTo(x+gap*Math.cos(angle),y+gap*Math.sin(angle));
+      g.lineTo(elbow,ty);g.lineTo(end,ty);g.stroke();
+      if(span<3){
+        g.strokeStyle=b===selected?color:b.color;
+        g.globalAlpha=1;
+        g.beginPath();g.moveTo(x-2.5,y);g.lineTo(x+2.5,y);
+        g.moveTo(x,y-2.5);g.lineTo(x,y+2.5);g.stroke();
+      }
+      g.globalAlpha=1;
+    }
+    for(const {b,text,left,right,ty,color} of names){
+      captions.push({b,left:left-4,right:right+4,top:ty-10,bottom:ty+10});
+      g.lineWidth=4;g.strokeStyle='#091320ed';g.strokeText(text,left,ty);
+      g.fillStyle=color;g.fillText(text,left,ty);
+      if(key&&!b.reserve){
+        const f=(Elements.recipes[Elements.material(b)][1][key]||0)/Elements.peak[key];
+        g.fillStyle=ink;g.fillRect(left,ty+9,(right-left)*Math.sqrt(f),1.5);
+      }
+    }
+    g.restore();
+  }
+  function scaleMap(sys,ui,cam,w,h,inspected){
+    const top=w<=760?108:70,cx=w/2,cy=(h+top-58)/2;
+    const fit=Math.max(1,Math.min(w*.455,(h-top-58)/2));
+    const {entries,kmPerPixel,project}=Orbits.systemProjection(sys,ui.selected,ui.zoom,fit,cam);
+    const px=km=>km/kmPerPixel,selected=sys.bodies[ui.selected];
+    inspected.kmPerPixel=kmPerPixel;
+    const key=ui.chemistry?ui.highlight:'',ink=Elements.colors[key];
+    const [sx,sy]=entries[0].xyz;
+    // Loose inventories have no individual radii. Indicate their radial
+    // ranges on the reference plane without drawing oversized particles.
+    if(ui.paths&&ui.zoom<200){
+      const tilt=Math.abs(Math.sin(ui.pitch*deg));
+      const ranges=[...Orbits.beltRanges,[Orbits.rebuild.inner,Orbits.rebuild.outer]];
+      for(const [i,[lo,hi]] of ranges.entries()){
+        if(!sys.reserves[['asteroids','kuiper','debris'][i]])continue;
+        g.fillStyle=['#f6c7801c','#91c1ff12','#b3e0ff1a'][i];
+        g.beginPath();
+        for(const a of [lo,hi]){
+          const r=px(a*Orbits.AU);
+          g.moveTo(cx+sx+r,cy-sy);
+          g.ellipse(cx+sx,cy-sy,r,r*tilt,0,0,TAU);
+        }
+        g.fill('evenodd');
+      }
+    }
+    for(const entry of entries){
+      const {b,st}=entry,active=b===selected;
+      if(!b.id||(b.family==='irregular'&&!active))continue;
+      const path=axes=>scalePath(entry,axes,cam,project,kmPerPixel,cx,cy,w,h);
+      g.lineWidth=1;
+      if(ui.history&&(active||(!selected.id&&b.id===1))){
+        g.strokeStyle='#91dec829';
+        for(let j=1;j<=18;j++)path(Orbits.axesAt(b,sys,sys.day-Orbits.apsidalYears(b)*365.25*j/36));
+      }
+      if(ui.paths){
+        g.strokeStyle=active?'#92e3d8a6':b.parent?'#90b9e34a':'#9fc5e657';
+        path(st.axes);
+      }
+    }
+    const visible=[];
+    for(const entry of entries){
+      const {b,xyz:[u,v,z],r}=entry,x=cx+u,y=cy-v;
+      const span=Orbits.rings[b.id]?px(Orbits.rings[b.id].outer):r;
+      if(x+span<0||x-span>w||y+span<0||y-span>h)continue;
+      visible.push({...entry,x,y,z,span});
+    }
+    visible.sort((a,b)=>a.z-b.z);
+    for(const {b,st,x,y,r,span,pos} of visible){
+      if(r<=0)continue;
+      if(span<1){
+        g.fillStyle=b.color;
+        g.beginPath();g.arc(x,y,r,0,TAU);g.fill();
+        continue;
+      }
+      st.spinFrame=Orbits.spinAxes(b,sys);
+      if(!b.id)st.spots=Orbits.sunspots(sys.day).patches;
+      const ring=near=>ringBands(b,st,x,y,cam,px,near,null,true);
+      if(span>r)ring(false);
+      sphere(g,b,st,x,y,r,cam,cam(unit(pos.map(v=>-v))),false,true);
+      if(span>r)ring(true);
+    }
+    // Do not let a cloud of unresolved moons intercept clicks on its host.
+    hit=visible.filter(p=>!p.b.parent||p.b===selected||p.r>=1||(
+      p.b.family!=='irregular'&&px(p.b.a)>20));
+    if(ui.labels){
+      const marks=hit.filter(p=>p.b.family!=='irregular'||p.b===selected);
+      if(sys.reserves.l5>0){
+        const [u,v]=project(Orbits.l5(sys).map(a=>a*Orbits.AU));
+        marks.push({x:cx+u,y:cy-v,span:0,b:{name:'L5 reserve',reserve:'l5',color:'#ffda92'}});
+      }
+      scaleLabels(marks,selected,cx,cy,top,w,h,key,ink);
+    }
+    return inspected;
+  }
+
+  let hit=[],captions=[],coast;
   const localField=()=>maps[0]?.field;
   const showerNight=sys=>Horizon.showerNight(sys,localField());
   function render(sys,ui,moving=false) {
+    captions=[];
     const w=sky.clientWidth,h=sky.clientHeight,dpr=Math.min(devicePixelRatio||1,2);
     if(!w||!h) return;
     if(sky.width!==Math.round(w*dpr)||sky.height!==Math.round(h*dpr)){
@@ -487,7 +663,8 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
       hit=[];
       coast??=createCoast();
       const st=Horizon.sample(sys);
-      st.conditions=Horizon.conditions(localField(),st.weather);
+      st.conditions=Horizon.conditions(localField(),st.weather,st.obs.solarHour);
+      st.tide=Horizon.tideTable(sys);
       return coast.paint(g,sys,ui,w,h,st,stars,fieldAt,sphere,moving);
     }
     const close=ui.view==='globe';
@@ -523,6 +700,7 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
       if(Math.hypot(...front)>1e-6)previewCam=lookingFrom(pole,front);
     }
     sphere(preview,selected,inspected,134,134,100,previewCam,unit([-.6,.35,.74]),true);
+    if(ui.view==='scale')return scaleMap(sys,ui,cam,w,h,inspected);
     if(close||face){
       hit=[];
       const top=w<=(face?525:365)?122:100,bottom=61;
@@ -747,6 +925,8 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
     return inspected;
   }
   function pick(x,y){
+    const label=captions.find(p=>x>=p.left&&x<=p.right&&y>=p.top&&y<=p.bottom);
+    if(label)return label.b;
     return hit.filter(p=>Math.hypot(p.x-x,p.y-y)<Math.max(13,p.r+6))
       .sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0]?.b;
   }

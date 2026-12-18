@@ -42,6 +42,10 @@
         <button data-view="4">Giant II</button>
         <button data-view="lightbox">Lightbox</button>
       </nav>
+      <div id="systemViews" role="group" aria-label="System scale" hidden>
+        <button id="enlarged" title="Show enlarged bodies in the orbital diagram">Enlarged</button>
+        <button id="systemScale" title="Use one distance scale for all orbits and body sizes">1:1 scale</button>
+      </div>
       <div id="satellites" hidden>
         <button id="regular">Major moons</button>
         <button id="swarm">Outer swarm</button>
@@ -66,7 +70,7 @@
         <button id="lunarFace">Near side</button>
         <button id="moonLight" hidden>Daylight</button>
       </div>
-      <div class="map-note"><span id="mapTitle"></span><span id="mapDetail"></span></div>
+      <div class="map-note"><span id="mapTitle"></span><span id="mapDetail"></span><span id="ruler" hidden></span></div>
       <div id="camera">
         <span id="cameraAngle"></span>
         <button id="out" aria-label="Zoom out">−</button><button id="fit">Fit</button>
@@ -105,6 +109,16 @@
       <p class="sitePosition">48.4025° N &nbsp; 123.3489° W &nbsp; · &nbsp; 6 ft up</p>
       <div class="shoreLine"><strong id="solarTime"></strong><span id="lightLevel"></span></div>
       <div class="shoreLine"><span id="localSky"></span><span id="season"></span></div>
+      <div class="shoreLine marine"><output id="marineWeather"></output><button id="nextFront" title="Jump to the next strong Pacific front and show weather">Next front</button></div>
+      <section class="tides" aria-label="Clover Point tide">
+        <div class="shoreLine"><h2 class="kicker">Tide · 24 h</h2><output id="waterLevel" title="Astronomical tide relative to mean sea level"></output></div>
+        <canvas id="tideCurve" width="560" height="136" aria-label="Tide over the next 24 hours. Select a time to go there." title="Select a time on the curve to jump ahead"></canvas>
+        <div class="shoreLine tideActions">
+          <button id="nextLow" aria-label="Next low tide">Next low<span></span></button>
+          <button id="nextHigh" aria-label="Next high tide">Next high<span></span></button>
+          <button id="waterline" title="Wide view across the strait toward Port Angeles">Waterline</button>
+        </div>
+      </section>
       <div class="skips">
         <button id="sunrise" title="Face the horizon just before the Sun rises">Sunrise</button>
         <button id="sunset" title="Face the setting Sun just above the horizon">Sunset</button>
@@ -123,13 +137,14 @@
         <label title="Show names and arrows for Mt Olympus and Mt Baker"><input type="checkbox" id="mountainArrows"> Mountain arrows</label>
         <label title="Compare a hypothetical strong lift with the standard terrain profile"><input type="checkbox" id="lift"> Test strong refraction</label>
       </div>
+      <div class="shoreLine skySettings">
+        <label><input type="checkbox" id="localWeather"> Weather</label>
+        <label title="Mark the planets and Moon above the horizon, even in daylight or behind clouds and terrain."><input type="checkbox" id="skyNames"> Planet labels</label>
+        <label title="Mark the Sun above the horizon, even behind clouds and terrain."><input type="checkbox" id="sunLabel"> Sun label</label>
+      </div>
       <canvas id="compass" width="500" height="390" aria-label="Sky compass, north up. Click to aim. The center is directly overhead."></canvas>
       <div id="sights">
         <div><span>Object</span><span>Bearing</span><span>Altitude</span></div>
-      </div>
-      <div class="shoreLine skySettings">
-        <label><input type="checkbox" id="localWeather"> Weather</label>
-        <label title="Show planet and Moon names through clouds. Terrain still hides labels."><input type="checkbox" id="skyNames"> Planet labels</label>
       </div>
       <p class="muted">Drag the view or use the arrow keys. Scroll to zoom. Click the compass or an object above the horizon to face it.</p>
     </section>
@@ -211,6 +226,10 @@
       <button id="elements" aria-pressed="false">Elements</button>
     </div>
     <select id="body" aria-label="Selected body"></select>
+    <div id="scaleInfo" hidden>
+      <div><span id="diameter"></span><span id="pixelSize"></span></div>
+      <button id="focusBody" title="Zoom to the selected body and follow it. Fit returns to the whole system.">Focus</button>
+    </div>
     <div id="details">
       <canvas id="globe" width="268" height="268" aria-label="Rotating body, polar axis and reference meridian"></canvas>
       <dl>
@@ -289,9 +308,12 @@
   <form method="dialog"><button>Close</button></form>
   <h2>Corinthius and its Moon</h2>
   <p><b>Victoria.</b> Stand six feet above a fictional, uninhabited Clover Point. The compass center is straight up. Its outer ring is the horizon. North is 0° and east is 90°. Drag or use arrow keys to look around, F to expand, Esc to return. Fit faces south across the strait. Local solar noon is when the Sun crosses the meridian. The clock follows the model, independent of Earth time zones.</p>
+  <p><b>Tides.</b> Waterline opens a wide view across the strait toward Port Angeles. Zoom in to watch the tide around the rocks. Try 10 minutes per second. The curve shows the next 24 hours relative to mean sea level, marked with a dashed line. Hover to read a height or click to move the clock. Next low and Next high pause at the next turning point. Rising and Falling describe forward time, even in reverse.</p>
+  <p>The Moon and star drive an approximate tide using five components from Victoria Harbour. The two daily highs can differ substantially, and some days have just one. Wind changes the waves. The chart excludes storm surge. The fictional beach can show levels from −2.60 to +1.26 m. More extreme orbits still change the chart. This model is for Corinthius and is unsuitable for navigation.</p>
+  <p><b>Coastal weather.</b> Next front pauses at the next strong Pacific front and enables Weather. Look for a wind shift and passing rain or snow. Wind bearings show where the wind comes from. Local temperature, pressure and fog are simulated. Hiding Weather leaves the astronomical tide running.</p>
   <p><b>Mountains.</b> Mt Olympus and Mt Baker point a magnified view at the respective mountain without changing the clock. Fit returns to the wide view. Mountain arrows toggles both names and pointers at any zoom. They mark the direction even when the summit is hidden. In standard air an intervening ridge just hides West Peak on Olympus. Baker’s upper snow dome clears the nearby headland. Trees, haze and the exact spot matter.</p>
   <p>The two mountain sectors use modern USGS elevation grids and Canadian LiDAR on a fixed 6,371 km sphere. The eye is six feet above nominal sea level. Heights are grid values. Bearings are relative to true north. The default refraction coefficient is 0.13. Test strong refraction switches the terrain calculation to a hypothetical 0.50, independent of the weather. The shoreline, snow and vegetation are illustrative.</p>
-  <p><b>Light and weather.</b> Sunrise starts just before dawn breaks over the horizon. Sunset starts with the Sun 3.5° up. Night seeks 12° below the horizon. The cloud shapes and precipitation are illustrative. Weather samples the Globe cloud layer here. Switch it off to see through the clouds. Planet labels stay visible through clouds even when the Moon or a planet is hidden. Nearby lights follow the Lightbox. The faint distant star band is imagined. The compass shows geometric directions even behind trees and clouds.</p>
+  <p><b>Light and weather.</b> Sunrise starts just before dawn breaks over the horizon. Sunset starts with the Sun 3.5° up. Night seeks 12° below the horizon. The cloud shapes and precipitation are illustrative. Weather samples the Globe cloud layer here. Switch it off to see through the clouds. Planet labels mark the planets and Moon. Sun label marks the Sun independently. Both work above the horizon, even in daylight or behind clouds and terrain. Nearby lights follow the Lightbox. The faint distant star band is imagined. The compass shows geometric directions even behind trees and clouds.</p>
   <p><b>Watching meteors.</b> Some fine grit follows descending paths through the same four crossings. Next visible shower seeks a dark interval with a radiant above the horizon, preferring clearer weather, and starts real-time playback. Illustrated streaks fan away from the incoming direction. Use slow speeds to follow them. Faster time scales can skip individual meteors.</p>
   <p><b>Day zero.</b> Open Globe and choose Day 0 to pause over the retreating Laurentide ice sheet. Drag to turn the view. Switch off Clouds to see the land, or Daylight to follow the actual direction of the star.</p>
   <p>The surface imagines Earth 10,000 years ago without human land use. Look for Hudson Bay under ice, Lake Agassiz at its edge, Doggerland and a greener Sahara. The shorelines, ice margins and vegetation are approximate.</p>
@@ -305,7 +327,7 @@
   <p><b>L5.</b> The reserve follows 60° behind Corinthius in its orbital plane. Station keeping is prescribed. The cloud shows stored material, with its spread exaggerated. Its gravity and internal collisions are omitted.</p>
   <p><b>Meteor showers.</b> Dust and chunks orbit between 1 and 1.31 AU. Four inclined streams intersect the planet’s path at perihelion. Previous and Next jump to local peaks. The bar shows relative density where the planet passes through a stream, assuming a 0.006 AU half-width. Try one day per second. Moon orbit shows the encounter up close. Streaks illustrate the flow. No impact counts, atmospheric filtering or drones are simulated.</p>
   <p><b>Moon.</b> The lunar orbit has a semimajor axis of 384,400 km and tilts 5.145° to Corinthius’s orbit around the star. The planet starts with a 24.2° tilt. The Moon’s pole leans 1.535° to the opposite side of orbital north. Both poles here refer to the plane around the star.</p>
-  <p><b>Moon orbit.</b> True scale shows both bodies circling their shared center of mass. Other views exaggerate body size and the 1 AU map also exaggerates separation. Near side looks from the center of Corinthius. Toggle Daylight for the phase lit by the star. The texture is NASA’s LRO CGI Moon Kit. Spin matches the mean lunar month, so the eccentric orbit and tilted axis reveal a small rocking motion. The month includes an average stellar tide. Individual solar perturbations and eclipses are omitted.</p>
+  <p><b>Moon orbit.</b> True scale shows both bodies circling their shared center of mass. The 1 AU map exaggerates body size and separation. Near side looks from the center of Corinthius. Toggle Daylight for the phase lit by the star. The texture is NASA’s LRO CGI Moon Kit. Spin matches the mean lunar month, so the eccentric orbit and tilted axis reveal a small rocking motion. The month includes an average stellar tide. Individual solar perturbations and eclipses are omitted.</p>
   <p><b>Lightbox.</b> The 4,096 neighboring systems start within 70 light-years. Numbers stay in day-zero distance order. Nearest finds the closest system at the current time. Drag to turn, scroll to zoom, or pick a system on either map. Fit centers your selection. The oval shows the whole sky with 0° at center and north up.</p>
   <p><b>Gravity.</b> All system centers pull on one another, including our single central star. The offset shows how far the selected center has moved from its straight-line prediction relative to our star. Nearby forces update every 16 years, distant forces every 2,048 years. A 1,000 AU softening length limits extreme accelerations between systems. Close encounters are approximate.</p>
   <p><b>Binary stars.</b> The 1,024 pairs each have one number. The sky follows their center of mass. The magnified diagram looks down on the orbital plane. The cross marks the center of mass. Use ±⅛ to step the whole clock by an eighth of that pair’s period. Each pair follows a two-body orbit even with external gravity off. The model omits tidal disruption and exchanges between pairs.</p>
@@ -319,7 +341,8 @@
   <p><b>Tidal heat.</b> For nearly circular synchronous major moons, the estimated surface flux assumes a uniform tidal response k₂/Q of 0.003 and a radius inferred from mass and material. It does not drive orbital or geological evolution.</p>
   <p><b>Angles.</b> Inclination and ascending node orient the orbital plane. Periapsis sets the direction of closest approach. Phase sets the mean anomaly on day zero. Tilt is relative to orbital north. Negative spin reverses rotation. The dotted line marks a meridian.</p>
   <p><b>Slow motion.</b> Precession adds illustrative apsidal and nodal drift, spin-axis precession and nutation. Past orbits overlays earlier orientations of the selected orbit over half an apsidal cycle. The star’s changing spots follow a proposed 11.5-year cycle. At high time scales, fast motion can appear reversed.</p>
-  <p><b>Scale.</b> Body sizes are exaggerated. The Corinthius views use linear distance. Other maps compress distances by default. The giants’ moon inclinations use the host’s equator. Ring particles and belt grains are tracers.</p>
+  <p><b>System scale.</b> Enlarged makes the bodies easy to see. Linear distances removes orbital compression in that view. Choose 1:1 scale to draw diameters, rings and distances at the same scale. Use Top to look straight down on the reference plane. The ruler measures projected distances.</p>
+  <p><b>Finding a planet.</b> At 1:1 scale, even the star can be smaller than a pixel. Click a label or choose a body in the inspector. Focus zooms to it and follows it through time. Fit returns to the whole system. Labels controls the pointers. Orbits includes shaded belt regions. These guides and the background stars are illustrative. Body sizes use the model’s estimated radii.</p>
   <p><b>Elements.</b> Inspect a body or region. Halos scale against the richest modeled material for that element. The trace filter shows named elements below 1% by mass. Rock and metal use approximate Earth mantle and core abundances. Gas uses a diluted mixture. These are fictional estimates. No isotope breakdown or recovery losses are modeled.</p>
   <p><b>Belt dwarf.</b> Find it in Inner or System. It starts with 4% of the asteroid belt’s original mass, drawn from carbonaceous material. The belt total includes the dwarf. Edit loose debris in Elements and the dwarf itself in Motion. Tracers within a belt have equal weights. Loose belt, ring and gas inventories have no gravitational effects. Radiation is excluded.</p>
   <p><b>Experiments.</b> Rewinding follows the current settings. Save a local file before changing them if you want to return to an earlier version. Open restores it paused.</p>

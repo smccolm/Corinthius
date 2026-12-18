@@ -44,6 +44,27 @@ Corinthius. It does not reconstruct ancient sea levels, glacier thickness
 or forest cover. The foreground, snow cover and other directions are
 illustrative.
 
+## Victoria tides and weather
+
+The local tide uses K1, O1, P1, M2 and S2 amplitudes and phase lags
+from the [Victoria Harbour station table](https://tidepilot.sujikumar.com/station/victoria-harbour-bc/)
+via the [Neaps tide database](https://github.com/openwatersio/tide-database).
+Contains constants from TICON-4 (DGFI-TUM), Hart-Davis, M., Dettmering, D.,
+Seitz, F. (2025), [TICON-4, TIdal CONstants based on GESLA-4 sea-level
+records](https://doi.org/10.17882/109129), SEANOE, under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Corinthius uses its own orbits and spin to drive those five responses.
+The model splits K1 between lunar and stellar forcing and shows height
+relative to mean water. It omits other constituents, storm surge and
+local bathymetry. The geometry of the exposed rock shelf is illustrative.
+For real water levels see [Canadian Hydrographic Service station 07120](https://www.tides.gc.ca/en/stations/07120).
+
+The coastal weather cycle draws on the seasonal circulation and frontal
+wind shifts described in [Environment Canada's regional meteorology
+report](https://www.canada.ca/en/environment-climate-change/services/air-pollution/publications/georgia-basin-puget-sound-report-2014/chapter-3.html).
+Front dates, temperatures, precipitation and wind speeds are synthetic.
+
 ## Clouds
 
 [Earth Clouds](https://www.solarsystemscope.com/textures/download/2k_earth_clouds.jpg)

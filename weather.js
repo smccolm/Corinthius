@@ -45,6 +45,35 @@ const Weather=(()=>{
     return tracks.sort((a,b)=>a.peak-b.peak);
   }
   const tracks=calendar();
+  // Pacific fronts are separate from the warm-water cyclone catalogue.
+  // The same tilted rain band crosses the globe and the Victoria observer.
+  const frontRand=O.random(48123);
+  const fronts=Array.from({length:68},(_,i)=>{
+    const peak=(i+.2+.6*frontRand())*year/68;
+    const cold=reach(peak,250);
+    return {peak,width:.56+.36*frontRand()+.43*cold,
+      strength:(.42+.58*frontRand())*(.5+.5*cold),tilt:.53+.64*frontRand()};
+  });
+  function frontAt(day){
+    const front=fronts[Math.floor(day/year*fronts.length)%fronts.length];
+    const age=day-front.peak;
+    const t=age/front.width,passage=smooth(clamp(1-Math.abs(t)));
+    // Fade each band at its slot edges before drawing the following one.
+    const slot=mod(day/year*fronts.length,1);
+    const power=front.strength*smooth(clamp(Math.min(slot,1-slot)*5));
+    return {age,t,power,tilt:front.tilt,center:-123.35+age*10,width:front.width*10,
+      intensity:power*passage,shift:smooth(clamp(.5+t))};
+  }
+  function nextFront(sys,s=sample(sys)){
+    if(!Number.isFinite(s.period))return null;
+    let gap=year;
+    for(const f of fronts){
+      const delta=mod(f.peak-s.day,year);
+      if(f.strength>=.56&&delta>1e-5)gap=Math.min(gap,delta);
+    }
+    const time=sys.day+gap*s.period/year;
+    return time<=1e7?time:null;
+  }
   function storm(track,day){
     const age=mod(day-track.peak+year/2,year)-year/2;
     const t=age*2/track.duration;
@@ -64,7 +93,7 @@ const Weather=(()=>{
     const season=['Spring','Summer','Autumn','Winter'][Math.floor((origin+360*day/year)%360/90)];
     const active=tracks.map(t=>storm(t,day)).filter(Boolean).sort((a,b)=>b.wind-a.wind);
     const period=b.rate?O.period(b,sys.bodies)/b.rate:Infinity;
-    return {day,period,season,active,north:reach(day,northPeak),south:reach(day,southPeak),
+    return {day,period,season,active,front:frontAt(day),north:reach(day,northPeak),south:reach(day,southPeak),
       heat:Math.sin(day*radians),phase:day*radians};
   }
   // Signed time to a peak or a position on the annual scrubber. The
@@ -142,6 +171,12 @@ const Weather=(()=>{
       const rain=Math.exp(-(((lat-3-9*s.heat)/7)**2));
       const dry=Math.exp(-(((a-27)/8)**2));
       row.humidity=.98+.58*rain-.28*dry+.25*pole*Math.exp(-(((a-49)/14)**2));
+      const dy=lat-48.4025;
+      row.front=Math.abs(dy)<11?s.front.power*smooth(1-Math.abs(dy)/11):0;
+      if(row.front){
+        row.center=(s.front.center+dy*s.front.tilt+180)*w/360;
+        row.width=s.front.width*w/360;
+      }
       row.storms.length=0;
       for(const storm of s.active){
         if(Math.abs(storm.lat-lat)>storm.radius+180/h)continue;
@@ -187,6 +222,10 @@ const Weather=(()=>{
     const a=cloud(f,x+row.first,y+wave-row.rise);
     const b=cloud(f,x+row.second,y+wave-row.rise);
     let value=(a+(b-a)*f.mix)*row.humidity;
+    if(row.front){
+      const d=Math.abs(x-row.center)/row.width;
+      if(d<1)value+=(1-value)*row.front*smooth(1-d)*(.82+.18*a);
+    }
     for(const c of row.storms)value=vortex(f,c,x,y,value);
     return Math.min(.99,value);
   }
@@ -195,6 +234,6 @@ const Weather=(()=>{
     const d=f.edge[index]+(sea?row.sea:row.snow);
     return sea?.94*smooth(clamp((d+1.6)/3.2)):.78*smooth(clamp((d+3)/9));
   }
-  return {year,northPeak,southPeak,tracks,sample,seek,nextStorm,field,prepare,cover,ice};
+  return {year,northPeak,southPeak,tracks,sample,seek,nextStorm,nextFront,field,prepare,cover,ice};
 })();
 if(typeof module!=='undefined')module.exports=Weather;

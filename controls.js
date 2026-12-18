@@ -5,11 +5,12 @@
   const rates=[1/86400,1/1440,1/144,1/24,1/6,1/2,1,7,30,90,365.25,3652.5,36525,365250];
   const units=['1 sec','1 min','10 min','1 hour','4 hours','12 hours','1 day','7 days',
     '30 days','90 days','1 year','10 years','100 years','1,000 yr'];
-  const views=['system','inner','orbit','globe','shore','2','3','4','17','26','lightbox'], initial=()=>({
+  const views=['system','scale','inner','orbit','globe','shore','2','3','4','17','26','lightbox'], initial=()=>({
     selected:2,view:'orbit',pitch:57,yaw:0,zoom:1,warp:6,linear:false,labels:true,paths:true,
     swarm:false,precession:true,history:false,chemistry:false,scope:'body',highlight:'',trace:false,
     starId:1,observer:0,grid:true,starLabels:true,trails:true,gravity:true,population:'all',binaryMap:false,
-    clouds:true,daylight:true,ground:false,lunar:'orbit',moonLight:true,localWeather:true,skyNames:false,mountainArrows:true,lift:false
+    clouds:true,daylight:true,ground:false,lunar:'orbit',moonLight:true,
+    localWeather:true,skyNames:false,sunLabel:false,mountainArrows:true,lift:false
   });
   const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
   const clean=x=>Number(x.toPrecision(8));
@@ -135,6 +136,7 @@
       });
       function change(v){
         if (Number.isFinite(v)) Orbits.edit(sys,b,key,clamp(v,lo,hi));
+        if(systemScale())ui.zoom=Math.min(ui.zoom,maxZoom(ui));
         for(const refresh of list) refresh();
         $('context').textContent=describe(b);
         $('noShower').hidden=true;
@@ -165,6 +167,7 @@
   }
   const rootGiant=()=>Number(ui.view)>4 ? sys.bodies[Number(ui.view)].parent : Number(ui.view)===2?0:Number(ui.view)||0;
   const homeView=()=>ui.view==='orbit'||ui.view==='2'||ui.view==='globe'||shoreMode();
+  const systemScale=()=>ui.view==='scale';
   function ledger(){
     const planet=sys.bodies[2],moon=sys.bodies[planet.moon];
     const amounts={toPlanet:planet.mass,toMoon:moon.mass,toL5:sys.reserves.l5,toDebris:sys.reserves.debris};
@@ -176,7 +179,7 @@
     select(sys.bodies[local?sys.bodies[2].moon:2]);
   }
   function inspectReserve(scope){
-    if(ui.view!=='orbit')homeMap(false);
+    if(ui.view!=='orbit'&&!systemScale())homeMap(false);
     ui.chemistry=true;ui.scope=scope;showChemistry();
     $('scope').scrollIntoView({block:'nearest'});
   }
@@ -223,7 +226,7 @@
     $('shoreNotice').textContent='';showView();
     document.querySelector('aside').scrollTop=0;
   };
-  const shoreSettings=['localWeather','skyNames','mountainArrows','lift'];
+  const shoreSettings=['localWeather','skyNames','sunLabel','mountainArrows','lift'];
   for(const id of shoreSettings)$(id).onchange=e=>{ui[id]=e.target.checked;dirty=true;};
   for(const peak of Horizon.peaks)$(peak.id).onclick=()=>{
     const p=Horizon.profile(peak,ui.lift);
@@ -231,6 +234,71 @@
     aim(peak.data.az,p.rim??p.summit);
   };
   $('zenith').onclick=()=>{ui.zoom=1;aim(ui.yaw,90);};
+  $('waterline').onclick=()=>{
+    const {az,alt,zoom}=Horizon.waterline;
+    ui.zoom=zoom;aim(az,alt);
+  };
+  $('nextFront').onclick=()=>{
+    const day=Weather.nextFront(sys);
+    if(day===null)return;
+    ui.localWeather=$('localWeather').checked=true;
+    jump(day);
+  };
+  const tideCurve=$('tideCurve'),turns={low:$('nextLow'),high:$('nextHigh')};
+  const tideOffset=e=>clamp((e.offsetX/tideCurve.clientWidth*280-6)/268,0,1);
+  const metres=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(2)+' m';
+  const interval=mins=>Math.floor(mins/60)+'h '+mins%60+'m';
+  let preview=null,lastTide=null;
+  tideCurve.onpointermove=e=>{preview=tideOffset(e);if(lastTide)drawTide(lastTide);};
+  tideCurve.onpointerleave=()=>{preview=null;if(lastTide)drawTide(lastTide);};
+  tideCurve.onclick=e=>{preview=null;jump(sys.day+tideOffset(e));};
+  for(const [kind,button] of Object.entries(turns)){
+    button.onclick=()=>{
+      const event=Horizon.tideTable(sys)[kind];
+      if(event)jump(event.day);
+    };
+  }
+  function drawTide({points,height,trend,high,low}){
+    const forecast=preview===null?null:Horizon.tide(sys,sys.day+preview);
+    $('waterLevel').textContent=forecast===null?
+      metres(height)+'  ·  '+(trend>0?'Rising':trend<0?'Falling':'Turning'):
+      'In '+interval(Math.round(1440*preview))+'  ·  '+metres(forecast);
+    for(const [kind,event] of Object.entries({low,high})){
+      const button=turns[kind];
+      button.disabled=!event;
+      const minutes=event?Math.max(1,Math.round((event.day-sys.day)*1440)):0;
+      button.firstElementChild.textContent=event?'in '+interval(minutes):'—';
+      button.title=event?'Go to '+kind+' water at '+metres(event.height):'No turn within 48 hours';
+    }
+    const c=tideCurve.getContext('2d'),span=Math.max(1.35,...points.map(Math.abs));
+    const x=i=>6+268*i/(points.length-1),y=v=>26-21*v/span;
+    c.setTransform(2,0,0,2,0,0);c.clearRect(0,0,280,68);
+    c.font='11px "Segoe UI",sans-serif';c.fillStyle='#9eafc0';c.lineWidth=.7;
+    c.strokeStyle='#2a3c4a';c.beginPath();
+    for(let i=0;i<=4;i++){
+      const px=6+i*67;
+      c.moveTo(px,3);c.lineTo(px,49);
+      c.textAlign=i===0?'left':i===4?'right':'center';
+      c.fillText(i?'+'+6*i+'h':'Now',px,63);
+    }
+    c.stroke();c.beginPath();c.strokeStyle='#536370';c.setLineDash([3,4]);
+    c.moveTo(6,26);c.lineTo(274,26);c.stroke();c.setLineDash([]);
+    const fade=c.createLinearGradient(0,2,0,51);
+    fade.addColorStop(0,'#6ed9c660');fade.addColorStop(1,'#4796c60a');
+    c.beginPath();points.forEach((v,i)=>c.lineTo(x(i),y(v)));
+    c.strokeStyle='#88ded0';c.lineWidth=1.7;c.stroke();
+    c.lineTo(274,50);c.lineTo(6,50);c.closePath();c.fillStyle=fade;c.fill();
+    function dot(px,py,r,color){
+      c.fillStyle=color;c.beginPath();c.arc(px,py,r,0,Math.PI*2);c.fill();
+    }
+    for(const e of [high,low])if(e&&e.day-sys.day<=1)dot(6+(e.day-sys.day)*268,y(e.height),2.6,'#fff0cb');
+    dot(6,y(height),3.5,'#88ded0');
+    if(forecast!==null){
+      const px=6+268*preview;
+      c.strokeStyle='#f6c780';c.lineWidth=1;c.beginPath();c.moveTo(px,3);c.lineTo(px,49);c.stroke();
+      dot(px,y(forecast),3.5,'#f6c780');
+    }
+  }
   compass.onclick=e=>{
     const x=e.offsetX/compass.clientWidth*250-125,y=97.5-e.offsetY/compass.clientHeight*195;
     aim(Math.atan2(x,y)/Orbits.deg,Math.max(0,90-90*Math.hypot(x,y)/76));
@@ -290,11 +358,16 @@
     const clock=pad(Math.floor(mins/60))+':'+pad(mins%60);
     $('solarTime').textContent=clock+' solar time';
     $('lightLevel').textContent=light;
-    $('localSky').textContent=ui.localWeather?st.conditions.description:'Weather hidden';
+    const air=st.conditions;
+    $('localSky').textContent=ui.localWeather?air.description+' · '+Math.round(air.temperature)+' °C':'Weather hidden';
+    $('marineWeather').textContent=ui.localWeather?heading(air.from)+' '+Math.round(air.wind)+' km/h · '+Math.round(air.pressure)+' hPa':'';
+    $('nextFront').disabled=Weather.nextFront(sys,st.weather)===null;
+    lastTide=st.tide;
+    drawTide(lastTide);
     $('season').textContent=st.weather.season;
     $('localShower').textContent=st.event.intensity?'Stream '+st.event.stream.name+' · '+Math.round(100*st.event.intensity)+'%'+
       (sun>-6?' · daylight':st.radiants.length?' · radiant '+heading(st.radiants[0].az):' · below horizon'):'';
-    $('mapTitle').textContent='Victoria · '+clock;
+    $('mapTitle').textContent='Victoria · '+clock+(ui.pitch<5?' · '+metres(st.tide.height):'');
     const precision=ui.zoom>=10?2:0;
     const bearing=Number(Orbits.wrap(ui.yaw).toFixed(precision))%360;
     $('mapDetail').textContent=heading(bearing)+' '+bearing.toFixed(precision)+'° · '+ui.pitch.toFixed(precision)+'° elevation';
@@ -535,7 +608,12 @@
   for(const k of ['grid','starLabels','trails','gravity'])$(k).onchange=e=>{ui[k]=e.target.checked;dirty=true;};
   function showView() {
     const host=rootGiant(), nested=Number(ui.view)>4;
-    for(const el of $('view').children) el.setAttribute('aria-pressed',el.dataset.view===(homeView()?'orbit':host ? String(host) : ui.view));
+    const tab=homeView()?'orbit':systemScale()?'system':host?String(host):ui.view;
+    for(const el of $('view').children)el.setAttribute('aria-pressed',el.dataset.view===tab);
+    $('systemViews').hidden=tab!=='system';
+    $('enlarged').setAttribute('aria-pressed',ui.view==='system');
+    $('systemScale').setAttribute('aria-pressed',systemScale());
+    $('scaleInfo').hidden=$('ruler').hidden=!systemScale();
     $('construction').hidden=$('homeViews').hidden=!homeView();
     $('solarView').setAttribute('aria-pressed',ui.view==='orbit');
     $('moonView').setAttribute('aria-pressed',ui.view==='2');
@@ -549,7 +627,7 @@
     $('ground').checked=ui.ground;
     for(const key of ['clouds','daylight'])$(key).setAttribute('aria-pressed',ui[key]);
     for(const key of ['paths','history','labels'])$(key).parentElement.hidden=close||faceView();
-    $('linear').parentElement.hidden=homeView();
+    $('linear').parentElement.hidden=homeView()||systemScale();
     $('satellites').hidden=!host;
     $('regular').setAttribute('aria-pressed',!nested&&!ui.swarm);
     $('swarm').setAttribute('aria-pressed',ui.swarm);
@@ -562,6 +640,10 @@
       ui.view==='inner' ? 'Inner system' : 'Single star · 5 Gyr';
     $('mapDetail').textContent=ui.swarm?'Amber retrograde · blue prograde':
       nested?'Barycentric view · enlarged bodies':(ui.linear ? 'Linear' : 'Compressed')+' distances · enlarged bodies';
+    if(systemScale()){
+      $('mapTitle').textContent='1:1 scale';
+      $('mapDetail').textContent='';
+    }
     if(homeView())$('mapDetail').textContent=ui.view==='orbit'?'1–1.31 AU · Moon spacing enlarged':'Linear distance · enlarged bodies';
     if(close)$('mapDetail').textContent='Earth 10,000 years ago · reconstruction';
     if(ui.view==='2'&&ui.lunar==='scale')$('mapDetail').textContent='True scale · shared center of mass';
@@ -590,7 +672,7 @@
   }
   function fit(){
     ui.zoom=1;dirty=true;
-    if(shoreMode()){aim(180,11);return;}
+    if(shoreMode()){ui.zoom=Horizon.waterline.zoom;aim(180,11);return;}
     if(skyMode()){
       locate();
       if(Number(ui.population)){
@@ -609,7 +691,9 @@
     ui.selected=b.id;
     if(b.moon&&faceView())ui.lunar='orbit';
     ui.scope='body';
-    if(b.parent && Number(ui.view)!==b.id &&
+    if(systemScale()){
+      ui.zoom=Math.min(ui.zoom,maxZoom(ui));
+    }else if(b.parent && Number(ui.view)!==b.id &&
       (ui.view!==String(b.parent)||ui.swarm!==(b.family==='irregular'))){
       ui.swarm=b.family==='irregular';ui.view=String(b.parent);fit();
     }
@@ -624,6 +708,33 @@
     if(skyMode()){showView();document.querySelector('aside').scrollTop=0;return;}
     select(sys.bodies[Number(view)||(['inner','orbit'].includes(view) ? 2 : 0)]);
   };
+  $('systemScale').onclick=()=>{
+    if(systemScale())return;
+    ui.view='scale';ui.zoom=1;showView();
+  };
+  $('enlarged').onclick=()=>{
+    if(!systemScale())return;
+    let b=sys.bodies[ui.selected];
+    while(b.parent)b=sys.bodies[b.parent];
+    ui.view='system';ui.zoom=1;select(b);
+  };
+  $('focusBody').onclick=()=>{
+    const b=sys.bodies[ui.selected],r=Orbits.radiusKm(b);
+    if(r>0)ui.zoom=Math.min(maxZoom(ui),Orbits.systemExtentKm(sys)*(b.kind==='gas'?.31:.42)/r);
+    dirty=true;
+  };
+  function updateScale(b,kmPerPixel){
+    const d=2*Orbits.radiusKm(b),px=d/kmPerPixel;
+    $('diameter').textContent='Diameter '+fmt(d)+' km';
+    $('pixelSize').textContent=Number(px.toPrecision(3))+' px across';
+    $('focusBody').disabled=d===0;
+    const unit=kmPerPixel>=Orbits.AU/1000?Orbits.AU:1;
+    const target=Math.min(126,sky.clientWidth*.21)*kmPerPixel/unit;
+    const power=10**Math.floor(Math.log10(target));
+    const span=power*(target>=power*5?5:target>=power*2?2:1);
+    $('ruler').style.setProperty('--length',span*unit/kmPerPixel+'px');
+    $('ruler').textContent=fmt(span)+(unit===1?' km':' AU');
+  }
   $('regular').onclick=()=>{ui.view=String(rootGiant());ui.swarm=false;fit();select(sys.bodies[Number(ui.view)]);};
   $('swarm').onclick=()=>select(sys.bodies.find(b=>b.parent===rootGiant()&&b.family==='irregular'));
   $('pair').onclick=()=>select(sys.bodies[rootGiant()===3 ? 31 : 32]);
@@ -649,12 +760,17 @@
   };
   $('warp').oninput=()=>{ui.warp=$('warp').valueAsNumber;showRate();};
   $('fit').onclick=fit;
-  $('above').onclick=()=>{ui.pitch=90;ui.yaw=0;ui.zoom=1;dirty=true;};
-  function zoom(factor){ui.zoom=clamp(ui.zoom*factor,shoreMode()?.65:.3,shoreMode()?120:ui.view==='globe'||faceView()?2.5:20);dirty=true;}
-  $('in').onclick=()=>zoom(1.25);$('out').onclick=()=>zoom(.8);
+  $('above').onclick=()=>{ui.pitch=90;ui.yaw=0;if(!systemScale())ui.zoom=1;dirty=true;};
+  function maxZoom(cfg,model=sys){
+    if(cfg.view==='scale')return Orbits.systemExtentKm(model)/Math.max(.1,Orbits.radiusKm(model.bodies[cfg.selected]));
+    if(cfg.view==='shore')return 120;
+    return cfg.view==='globe'||(cfg.view==='2'&&cfg.lunar==='face')?2.5:20;
+  }
+  function zoom(factor){ui.zoom=clamp(ui.zoom*factor,shoreMode()?.65:.3,maxZoom(ui));dirty=true;}
+  $('in').onclick=()=>zoom(systemScale()?2:1.25);$('out').onclick=()=>zoom(systemScale()?.5:.8);
   const sky=$('sky');
   let drag=null;
-  sky.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.001));};
+  sky.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*(systemScale()?.003:.001)));};
   sky.onpointerdown=e=>{
     if(drag||e.button!==0||faceView())return;
     sky.setPointerCapture(e.pointerId);
@@ -718,7 +834,7 @@
     }
   };
   $('save').onclick=()=>{
-    const url=URL.createObjectURL(new Blob([JSON.stringify({version:11,sys,ui})],{type:'application/json'}));
+    const url=URL.createObjectURL(new Blob([JSON.stringify({version:12,sys,ui})],{type:'application/json'}));
     const a=document.createElement('a');a.href=url;a.download='corinthius-day-'+Math.floor(sys.day)+'.json';a.click();
     setTimeout(()=>URL.revokeObjectURL(url),10000);
   };
@@ -730,7 +846,7 @@
       const within=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi;
       ok(file.size<512000);
       const data=JSON.parse(await file.text()),next=createSystem(),cfg=initial();
-      ok([1,2,3,4,5,6,7,8,9,10,11].includes(data.version) && within(data.sys.day,-1e7,1e7) && within(data.sys.dustOffset,-1e10,1e10));
+      ok([1,2,3,4,5,6,7,8,9,10,11,12].includes(data.version) && within(data.sys.day,-1e7,1e7) && within(data.sys.dustOffset,-1e10,1e10));
       next.day=data.sys.day;next.dustOffset=data.sys.dustOffset;
       if(data.version>=4){
         const validVector=v=>Array.isArray(v)&&v.length===3&&v.every(x=>within(x,-maxSpeed,maxSpeed));
@@ -773,6 +889,7 @@
         }
       }
       for(const key of Object.keys(cfg)){
+        if(data.version<12&&key==='sunLabel')continue;
         if(data.version<11&&key==='mountainArrows')continue;
         if(data.version<10&&key==='lift')continue;
         if(data.version<9&&['localWeather','skyNames'].includes(key))continue;
@@ -796,7 +913,7 @@
       ok(Number.isInteger(cfg.starId)&&scene.stars[cfg.starId-1]);
       ok(populations.has(cfg.population)&&scene.matches(scene.stars[cfg.starId-1],cfg.population));
       ok(Number.isInteger(cfg.observer)&&next.bodies[cfg.observer]?.parent===0);
-      ok(Number.isInteger(cfg.warp)&&rates[cfg.warp]&&within(cfg.zoom,.3,cfg.view==='shore'?120:20)&&within(cfg.pitch,-90,90)&&within(cfg.yaw,0,360));
+      ok(Number.isInteger(cfg.warp)&&rates[cfg.warp]&&within(cfg.zoom,.3,maxZoom(cfg,next))&&within(cfg.pitch,-90,90)&&within(cfg.yaw,0,360));
       sys=next;ui=cfg;chosenTrack=null;refresh();
     }catch{alert('Unable to read this model. Your current settings are unchanged.');}
     finally{e.target.value='';}
@@ -822,7 +939,9 @@
         $('period').textContent=b.id ? periodLabel(Orbits.period(b,sys.bodies)/b.rate) : 'G2 V';
         $('speed').textContent=b.id ? st.speed.toFixed(3)+' km/s' : '5 Gyr';
         $('rotation').textContent=periodLabel(1/Math.abs(b.spin))+(b.spin<0 ? ' ↶' : '');
-        $('cameraAngle').textContent=(faceView()?'':Math.round(ui.pitch)+'°  ·  ')+ui.zoom.toFixed(1)+'×';
+        if(systemScale())updateScale(b,st.kmPerPixel);
+        const magnification=ui.zoom<1000?ui.zoom.toFixed(1):Number(ui.zoom.toPrecision(3)).toLocaleString('en-US');
+        $('cameraAngle').textContent=(faceView()?'':Math.round(ui.pitch)+'°  ·  ')+magnification+'×';
       }
       dirty=false;
     }
