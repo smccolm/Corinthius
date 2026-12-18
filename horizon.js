@@ -128,6 +128,25 @@ const Horizon=(()=>{
     const size=Math.asin(clamp(radius/(Math.hypot(...vector)||1)))/deg;
     return {id,name,az,alt,apparent:alt+bend,size,dir:direction(az,alt+bend)};
   }
+  // Project both lights separately from the observer, including parallax
+  // and refraction. Only the pointer uses their apparent midpoint.
+  function reserveSight(sys,obs){
+    const pair=O.l5Pair(sys);
+    if(!pair)return null;
+    const lights=pair.parts.map(b=>{
+      const v=diff(b.pos,obs.pos),r=Math.hypot(...b.pos),distance=Math.hypot(...v);
+      const sight=locate(obs.local(v),b.radius/O.AU,b.name,b.id);
+      const cos=Math.max(-1,Math.min(1,dot(unit(b.pos),unit(v))));
+      const phase=Math.acos(cos),lambert=(Math.sin(phase)+(Math.PI-phase)*cos)/Math.PI;
+      // Reflected flux in relative units. Compress the range for display.
+      const flux=b.albedo*lambert*(b.radius/(r*distance))**2;
+      return {...sight,color:b.color,glow:clamp(Math.sqrt(flux)/1500),distance};
+    });
+    const [a,b]=lights,dir=unit(a.dir.map((x,i)=>x+b.dir[i]));
+    const separation=O.separation(a.dir,b.dir),{az,alt:apparent}=angles(dir);
+    const size=separation/2+Math.max(a.size,b.size);
+    return {id:'l5',name:'L5 reserve',lights,separation,dir,az,apparent,size,alt:(a.alt+b.alt)/2};
+  }
   function radiants(sys,observer,event){
     const r=[];
     for(const name of ['ascending','descending']){
@@ -154,9 +173,11 @@ const Horizon=(()=>{
       item.color=p.color;
       return item;
     });
-    const event=O.shower(sys);
-    return {obs,sun,moon,planets,event,radiants:radiants(sys,obs,event),
-      objects:[sun,moon,...planets],weather:W.sample(sys)};
+    const event=O.shower(sys),reserve=reserveSight(sys,obs);
+    const objects=[sun,moon,...planets];
+    if(reserve)objects.push(reserve);
+    return {obs,sun,moon,planets,reserve,event,radiants:radiants(sys,obs,event),
+      objects,weather:W.sample(sys)};
   }
   // The globe weather fields use pixel centers. Interpolate between two
   // rows so the local sample is independent of the preview's zoom level.
@@ -259,6 +280,26 @@ const Horizon=(()=>{
     }
     return null;
   }
+  // Find a clear dusk with the pair well separated. Prefer nearer
+  // evenings and return the best available window within two weeks.
+  function doubleEvening(sys,field,weather=true){
+    if(sys.reserves?.l5===0)return null;
+    let best=0,time=null;
+    const step=1/(96*Math.max(1,Math.abs(sys.bodies[2].spin)));
+    for(let i=1;i<=14/step;i++){
+      const day=sys.day+i*step;
+      if(day>1e7)break;
+      const s=at(sys,day),obs=observer(s);
+      if(obs.solarHour<12||obs.sun[2]>-.14)continue;
+      const target=reserveSight(s,obs);
+      if(target.alt<4)continue;
+      const air=weather?conditions(field,W.sample(s),obs.solarHour):null;
+      const clarity=air?(1-.94*air.cloud)*(1-.9*air.rain)*(1-.8*air.fog):1;
+      const score=target.separation*clarity*smooth(target.alt/20)*smooth(-obs.sun[2]*4)/(1+i*step*.022);
+      if(score>best){best=score;time=day;}
+    }
+    return time;
+  }
   // Prefer a dark and relatively clear interval at the next crossing.
   // Return no event if the edited orbit misses the debris or the site
   // cannot see any radiant at night over the coming revolution.
@@ -315,6 +356,6 @@ const Horizon=(()=>{
     return list;
   }
   return {site,waterline,peaks,profile,relief,dot,cross,unit,clamp,smooth,direction,angles,observer,tide,tideTable,sample,conditions,
-    camera,skyLabels,sunlightEvent,showerNight,trails};
+    camera,skyLabels,sunlightEvent,doubleEvening,showerNight,trails};
 })();
 if(typeof module!=='undefined')module.exports=Horizon;

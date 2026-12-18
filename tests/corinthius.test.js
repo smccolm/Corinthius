@@ -18,6 +18,40 @@ test('Rocky II is fully partitioned and all its modeled elements are conserved',
   near(E.inventory(s,2,'available').mass,2.08527806944658);
 });
 
+test('the L5 binary partitions the existing reserve and follows its barycenter in either time direction',()=>{
+  const s=model(),mass=E.inventory(s,0,'system').mass;
+  const {days,parts}=O.l5Pair(s);
+  near(days,6.5995738954,1e-9);
+  near(parts[0].mass,.10125423);near(parts[1].mass,.20336877);
+  near(parts[0].mass+parts[1].mass,s.reserves.l5);
+  const inventory=parts.map(b=>E.inventory(s,2,b.material));
+  const total=E.inventory(s,2,'l5');
+  for(const [key,fraction] of Object.entries(total.fractions)){
+    near(inventory.reduce((sum,p)=>sum+p.mass*(p.fractions[key]||0),0),total.mass*fraction,1e-14);
+  }
+  for(const change of [{},{inc:45,node:65,peri:80,a:.94,e:.07}]){
+    Object.assign(s.bodies[2],change);
+    for(const day of [0,days/4,-days/4,12345.6,-1e7,1e7]){
+      s.day=day;
+      const {entries,kmPerPixel,reserve}=O.systemProjection(s,'l5',1,320,p=>p);
+      const [a,b]=entries.filter(e=>e.b.reserve);
+      const delta=a.pos.map((v,i)=>v-b.pos[i]);
+      near(Math.hypot(...delta),100000,1e-6);
+      near(delta.reduce((sum,x,i)=>sum+x*reserve.axes[2][i],0),0,1e-6);
+      for(let i=0;i<3;i++){
+        near((a.pos[i]*a.b.mass+b.pos[i]*b.b.mass)/s.reserves.l5,O.l5(s)[i]*O.AU,1e-6);
+        near((a.xyz[i]-b.xyz[i])*kmPerPixel,delta[i],1e-6);
+      }
+      near(a.r*kmPerPixel,a.b.radius);
+      near(b.r*kmPerPixel,b.b.radius);
+      if(!change.inc&&Math.abs(day)===days/4)near(delta[1],Math.sign(day)*100000,1e-6);
+    }
+  }
+  near(E.inventory(s,0,'system').mass,mass);
+  s.reserves.l5/=4;near(O.l5Pair(s).days,2*days);
+  s.reserves.l5=0;assert.equal(O.l5Pair(s),null);
+});
+
 test('lunar distance, mean spin and inclination are relative to Corinthius and its orbital plane',()=>{
   const s=model(),p=s.bodies[2],m=s.bodies[p.moon];
   near(O.period(p,s.bodies),365.256,.001);

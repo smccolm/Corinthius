@@ -7,7 +7,9 @@ const Orbits = (() => {
   const kmPerLy = AUperLy * AU;
   const centralVelocity = [11,14,7];
   const beltMass = .004, beltCount = 1550, dwarfShare = 62 / beltCount;
-  const rebuild={source:1.32,planet:1,moon:.0123,inner:1,outer:1.31};
+  const rebuild={source:1.32,planet:1,moon:.0123,inner:1,outer:1.31,rockAlloy:.32,moonAlloy:.01};
+  const l5MetalShare=((rebuild.source-rebuild.planet)*rebuild.rockAlloy-rebuild.moon*rebuild.moonAlloy)/
+    (rebuild.source-rebuild.planet-rebuild.moon);
   function residue(source=rebuild.source){
     const left=Math.max(0,source-rebuild.planet-rebuild.moon);
     return {l5:Number((left*.99).toPrecision(14)),debris:Number((left*.01).toPrecision(14))};
@@ -278,18 +280,29 @@ const Orbits = (() => {
     }
     return entries;
   }
-  function systemProjection(sys,selected,zoom,fitRadius,cam){
-    const entries=systemFrame(sys),kmPerPixel=systemExtentKm(sys)/(fitRadius*zoom);
+  function systemProjection(sys,selected,zoom,fitRadius,cam,material){
+    const entries=systemFrame(sys),reserve=l5Pair(sys);
+    const focus=selected==='l5'&&reserve;
+    const kmPerPixel=(focus?reserve.separation*.8:systemExtentKm(sys))/(fitRadius*zoom);
     // Keep the star centered at Fit, then ease the selected body into
     // the center as the field narrows. Subtract before rotating for precision.
     const follow=1-1/Math.max(1,zoom)**2;
-    const center=entries[selected].pos.map(x=>x*follow);
+    const target=focus&&(reserve.parts.find(b=>b.material===material)??reserve.parts[1]);
+    const center=focus?reserve.center.map((x,i)=>(x+follow*(target.pos[i]-x))*AU):
+      entries[selected==='l5'?0:selected].pos.map(x=>x*follow);
     const project=pos=>cam(pos.map((x,i)=>(x-center[i])/kmPerPixel));
+    if(reserve){
+      const origin=reserve.center.map(x=>x*AU);
+      for(const b of reserve.parts){
+        const st={axes:reserve.axes,spinFrame:reserve.axes,rotation:reserve.phase};
+        entries.push({b,st,origin,unit:1,pos:b.pos.map(x=>x*AU),radius:b.radius});
+      }
+    }
     for(const entry of entries){
       entry.xyz=project(entry.pos);
       entry.r=entry.radius/kmPerPixel;
     }
-    return {entries,kmPerPixel,project};
+    return {entries,kmPerPixel,project,reserve};
   }
   const dustDay = sys => sys.dustOffset + sys.day * Math.sqrt(sys.bodies[0].mass);
   // Rebase at the current instant. Changing a clock rate must never teleport a body.
@@ -324,6 +337,26 @@ const Orbits = (() => {
       const j=(i+1)%3,k=(i+2)%3;
       return .5*x-Math.sqrt(.75)*(n[j]*pos[k]-n[k]*pos[j]);
     });
+  }
+  // The machines keep the common center at L5. Resolve the internal
+  // circular orbit in km, with phase zero along the day-zero +X axis.
+  // These are two portions of the existing ledger, never extra masses.
+  function l5Pair(sys){
+    const mass=sys.reserves?.l5??residue().l5;
+    if(!mass)return null;
+    const center=l5(sys),separation=100000;
+    const days=TAU*Math.sqrt(separation**3/(earthGM*mass))/86400;
+    const phase=wrap(360*(sys.day%days)/days);
+    const axes=axesAt(sys.bodies[2],sys,sys.day,false);
+    const direction=axes[0].map((u,i)=>u*cosd(phase)+axes[1][i]*sind(phase));
+    function part(id,name,fraction,sign,density,color,albedo){
+      const a=separation*(1-fraction),pos=center.map((x,i)=>x+sign*a*direction[i]/AU);
+      const radius=Math.cbrt(3*mass*fraction*kgEarth/(4*Math.PI*density))/1000;
+      return {id,name,reserve:'l5',material:'l5'+name,mass:mass*fraction,pos,radius,a,e:0,color,albedo};
+    }
+    const parts=[part(-1,'Metal',l5MetalShare,1,7800,'#ffc887',.24),
+      part(-2,'Silicate',1-l5MetalShare,-1,3500,'#bcdbff',.18)];
+    return {center,separation,days,phase,axes,parts};
   }
   // Independent eccentric, inclined dust orbits. Each dense stream has a
   // node at perihelion on the 1 AU circle. The diffuse population fills
@@ -610,7 +643,7 @@ const Orbits = (() => {
     beltMass, dwarfShare, direction, bearing, sightline, separation, neighborhood, AUperLy,kmPerLy,
     velocityOf, relativePosition, stellarMotion, stellarGravity, binaryState,
     eccentric, point, angle, rotation, state, edit, lunarPair,systemExtentKm,systemProjection,beltRanges,
-    rebuild,residue,l5,streams,debris,grainPosition,shower,crossingDay,streamVelocity,
+    rebuild,residue,l5,l5Pair,l5MetalShare,streams,debris,grainPosition,shower,crossingDay,streamVelocity,
     dustDay, belts, random, deg, TAU, wrap, AU};
 })();
 if (typeof module !== 'undefined') module.exports = Orbits;

@@ -516,7 +516,7 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
       const near=Math.abs(x-cx)<90&&span<8;
       const inset=Math.min(140,cx*.45,cx-width-margin);
       const left=near?cx+(side>0?inset:-inset-width):anchor;
-      const color=b===selected?'#95f6d9':b.reserve||!b.id?'#ffda92':'#c6d9ea';
+      const color=b===selected?'#95f6d9':b.reserve?b.color:!b.id?'#ffda92':'#c6d9ea';
       names.push({...p,side,text,color,left,right:left+width,ty});
     }
     names.sort((a,b)=>a.ty-b.ty);
@@ -559,8 +559,9 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
       captions.push({b,left:left-4,right:right+4,top:ty-10,bottom:ty+10});
       g.lineWidth=4;g.strokeStyle='#091320ed';g.strokeText(text,left,ty);
       g.fillStyle=color;g.fillText(text,left,ty);
-      if(key&&!b.reserve){
-        const f=(Elements.recipes[Elements.material(b)][1][key]||0)/Elements.peak[key];
+      if(key){
+        const material=Elements.material(b)||b.reserve;
+        const f=(Elements.recipes[material][1][key]||0)/Elements.peak[key];
         g.fillStyle=ink;g.fillRect(left,ty+9,(right-left)*Math.sqrt(f),1.5);
       }
     }
@@ -569,14 +570,15 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
   function scaleMap(sys,ui,cam,w,h,inspected){
     const top=w<=760?108:70,cx=w/2,cy=(h+top-58)/2;
     const fit=Math.max(1,Math.min(w*.455,(h-top-58)/2));
-    const {entries,kmPerPixel,project}=Orbits.systemProjection(sys,ui.selected,ui.zoom,fit,cam);
+    const local=ui.view==='l5';
+    const {entries,kmPerPixel,project,reserve}=Orbits.systemProjection(sys,local?'l5':ui.selected,ui.zoom,fit,cam,ui.scope);
     const px=km=>km/kmPerPixel,selected=sys.bodies[ui.selected];
     inspected.kmPerPixel=kmPerPixel;
-    const key=ui.chemistry?ui.highlight:'',ink=Elements.colors[key];
+    const key=ui.chemistry||local?ui.highlight:'',ink=Elements.colors[key];
     const [sx,sy]=entries[0].xyz;
     // Loose inventories have no individual radii. Indicate their radial
     // ranges on the reference plane without drawing oversized particles.
-    if(ui.paths&&ui.zoom<200){
+    if(ui.paths&&!local&&ui.zoom<200){
       const tilt=Math.abs(Math.sin(ui.pitch*deg));
       const ranges=[...Orbits.beltRanges,[Orbits.rebuild.inner,Orbits.rebuild.outer]];
       for(const [i,[lo,hi]] of ranges.entries()){
@@ -593,6 +595,7 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
     }
     for(const entry of entries){
       const {b,st}=entry,active=b===selected;
+      if(local&&!b.reserve)continue;
       if(!b.id||(b.family==='irregular'&&!active))continue;
       const path=axes=>scalePath(entry,axes,cam,project,kmPerPixel,cx,cy,w,h);
       g.lineWidth=1;
@@ -601,13 +604,14 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
         for(let j=1;j<=18;j++)path(Orbits.axesAt(b,sys,sys.day-Orbits.apsidalYears(b)*365.25*j/36));
       }
       if(ui.paths){
-        g.strokeStyle=active?'#92e3d8a6':b.parent?'#90b9e34a':'#9fc5e657';
+        g.strokeStyle=b.reserve?b.color+'80':active?'#92e3d8a6':b.parent?'#90b9e34a':'#9fc5e657';
         path(st.axes);
       }
     }
     const visible=[];
     for(const entry of entries){
       const {b,xyz:[u,v,z],r}=entry,x=cx+u,y=cy-v;
+      if(local&&!b.reserve)continue;
       const span=Orbits.rings[b.id]?px(Orbits.rings[b.id].outer):r;
       if(x+span<0||x-span>w||y+span<0||y-span>h)continue;
       visible.push({...entry,x,y,z,span});
@@ -620,7 +624,7 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
         g.beginPath();g.arc(x,y,r,0,TAU);g.fill();
         continue;
       }
-      st.spinFrame=Orbits.spinAxes(b,sys);
+      st.spinFrame??=Orbits.spinAxes(b,sys);
       if(!b.id)st.spots=Orbits.sunspots(sys.day).patches;
       const ring=near=>ringBands(b,st,x,y,cam,px,near,null,true);
       if(span>r)ring(false);
@@ -631,10 +635,17 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
     hit=visible.filter(p=>!p.b.parent||p.b===selected||p.r>=1||(
       p.b.family!=='irregular'&&px(p.b.a)>20));
     if(ui.labels){
-      const marks=hit.filter(p=>p.b.family!=='irregular'||p.b===selected);
-      if(sys.reserves.l5>0){
-        const [u,v]=project(Orbits.l5(sys).map(a=>a*Orbits.AU));
+      const split=reserve&&px(reserve.separation)>28;
+      const marks=hit.filter(p=>p.b.reserve?split:p.b.family!=='irregular'||p.b===selected);
+      if(reserve&&!split){
+        const [u,v]=project(reserve.center.map(a=>a*Orbits.AU));
         marks.push({x:cx+u,y:cy-v,span:0,b:{name:'L5 reserve',reserve:'l5',color:'#ffda92'}});
+      }
+      if(local){
+        g.strokeStyle='#e1efd0';g.beginPath();
+        const [dx,dy]=project(reserve.center.map(v=>v*Orbits.AU));
+        const x=cx+dx,y=cy-dy;
+        g.moveTo(x-5,y);g.lineTo(x+5,y);g.moveTo(x,y-5);g.lineTo(x,y+5);g.stroke();
       }
       scaleLabels(marks,selected,cx,cy,top,w,h,key,ink);
     }
@@ -644,6 +655,7 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
   let hit=[],captions=[],coast;
   const localField=()=>maps[0]?.field;
   const showerNight=sys=>Horizon.showerNight(sys,localField());
+  const doubleEvening=(sys,weather)=>Horizon.doubleEvening(sys,localField(),weather);
   function render(sys,ui,moving=false) {
     captions=[];
     const w=sky.clientWidth,h=sky.clientHeight,dpr=Math.min(devicePixelRatio||1,2);
@@ -700,7 +712,7 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
       if(Math.hypot(...front)>1e-6)previewCam=lookingFrom(pole,front);
     }
     sphere(preview,selected,inspected,134,134,100,previewCam,unit([-.6,.35,.74]),true);
-    if(ui.view==='scale')return scaleMap(sys,ui,cam,w,h,inspected);
+    if(ui.view==='scale'||ui.view==='l5')return scaleMap(sys,ui,cam,w,h,inspected);
     if(close||face){
       hit=[];
       const top=w<=(face?525:365)?122:100,bottom=61;
@@ -811,22 +823,36 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
         g.restore();
       }
       if(sys.reserves.l5>0){
-        const [x,y]=screen(Orbits.l5(sys)),p=screen(state(bodies[2],sys).pos);
-        const extent=home?18:inner?11:7;
-        reserveMarker={x,y,r:extent,b:{reserve:'l5'}};
+        const pair=Orbits.l5Pair(sys),[x,y]=screen(pair.center),p=screen(state(bodies[2],sys).pos);
+        const spacing=home?38:inner?25:17;
+        reserveMarker={x,y,r:spacing*.67+4,b:{reserve:'l5'}};
         g.save();
         if(home&&ui.paths){
           g.strokeStyle='#eec58491';g.setLineDash([5,5]);g.lineWidth=1;
           g.beginPath();g.moveTo(cx,cy);g.lineTo(x,y);g.lineTo(p[0],p[1]);g.closePath();g.stroke();
         }
-        const rng=random(923);
-        const f=fraction('l5');
-        for(let k=0;k<195;k++){
-          const a=rng()*TAU+day*.003,r=extent*rng()**1.6;
-          const opacity=.35+.6*rng();
-          g.globalAlpha=key ? .13+.87*Math.sqrt(f) : opacity;
-          g.fillStyle=ink||(k%2?'#f9c87c':'#fff0c6');
-          g.fillRect(x+r*Math.cos(a),y+r*.73*Math.sin(a),1.6,1.6);
+        // This diagram exaggerates the binary spacing as well as the bodies.
+        const [u,v]=pair.axes.map(cam);
+        if(ui.paths){
+          g.save();g.translate(x,y);g.transform(u[0],-u[1],v[0],-v[1],0,0);
+          g.setLineDash([]);g.lineWidth=1;
+          for(const b of pair.parts){
+            g.strokeStyle=b.color+'70';g.beginPath();
+            g.arc(0,0,spacing*b.a/pair.separation,0,TAU);g.stroke();
+          }
+          g.restore();
+        }
+        const parts=pair.parts.map(b=>{
+          const [a,d,z]=cam(b.pos.map((q,i)=>(q-pair.center[i])*Orbits.AU*spacing/pair.separation));
+          return {b,a,d,z};
+        });
+        for(const {b,a,d} of parts.sort((a,b)=>a.z-b.z)){
+          const st={spinFrame:pair.axes,rotation:pair.phase};
+          sphere(g,b,st,x+a,y-d,(home?7:inner?5:4)*b.radius/pair.parts[1].radius,cam,cam(unit(b.pos.map(t=>-t))));
+        }
+        if(fraction('l5')){
+          g.strokeStyle=ink;g.setLineDash([]);g.beginPath();
+          g.arc(x,y,reserveMarker.r+4,0,TAU);g.stroke();
         }
         g.restore();
       }
@@ -930,5 +956,5 @@ function createRenderer(sky, globe, invalidate=()=>{}) {
     return hit.filter(p=>Math.hypot(p.x-x,p.y-y)<Math.max(13,p.r+6))
       .sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0]?.b;
   }
-  return {render,pick,stars,overview,overviewPick,fieldAt,matches,binaryDiagram,showerNight,nearest:()=>nearestId};
+  return {render,pick,stars,overview,overviewPick,fieldAt,matches,binaryDiagram,showerNight,doubleEvening,nearest:()=>nearestId};
 }

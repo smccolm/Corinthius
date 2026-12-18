@@ -53,8 +53,8 @@ const Elements = (() => {
     gas:['Hydrogen-rich giant',blend([.68,{H:1}],[.24,{He:1}],[.04,water],[.03,silicate],[.01,volatiles])],
     coolGas:['Volatile-rich giant',blend([.62,{H:1}],[.24,{He:1}],[.07,water],[.05,silicate],[.02,volatiles])],
     iron:['Large metallic core',blend([.55,alloy],[.45,silicate])],
-    rock:['Rock and metallic core',blend([.32,alloy],[.675,silicate],[.005,water])],
-    lunar:['Silicate Moon with a small core',blend([.99,silicate],[.01,alloy])],
+    rock:['Rock and metallic core',blend([orbit.rebuild.rockAlloy,alloy],[.675,silicate],[.005,water])],
+    lunar:['Silicate Moon with a small core',blend([.99,silicate],[orbit.rebuild.moonAlloy,alloy])],
     stone:['Silicate rock',blend([.84,silicate],[.16,alloy])],
     sulfur:['Sulfur-rich rock',blend([.72,silicate],[.25,alloy],[.03,{S:1}])],
     carbon:['Carbonaceous rock',blend([.6,silicate],[.16,alloy],[.17,water],[.07,{C:1}])],
@@ -70,6 +70,10 @@ const Elements = (() => {
   const remaining=source-planet-moon;
   const leftover=blend([(source-planet)/remaining,recipes.rock[1]],[-moon/remaining,recipes.lunar[1]]);
   recipes.l5=['L5 reserve',leftover];
+  // The alloy is separated first. All remaining water stays with the silicates.
+  const waterShare=.005*(source-planet)/(remaining*(1-orbit.l5MetalShare));
+  recipes.l5Metal=['L5 · Metal',alloy];
+  recipes.l5Silicate=['L5 · Silicate',blend([1-waterShare,silicate],[waterShare,water])];
   recipes.debris=['Dust and chunks',leftover];
   const beltClass=(a,q)=>a>10 ? (q<.85?'ice':'carbon') :
     q<.12 ? 'metal' : q<.85-.55*(a-2.16)/1.72 ? 'stone' : 'carbon';
@@ -118,6 +122,9 @@ const Elements = (() => {
     }else if(scope==='rebuild'){
       name='Rocky II redistribution';
       addBody(sys.bodies[2]);addBody(sys.bodies[sys.bodies[2].moon]);addRegion('l5');addRegion('debris');
+    }else if(scope==='l5Metal'||scope==='l5Silicate'){
+      const share=scope==='l5Metal'?orbit.l5MetalShare:1-orbit.l5MetalShare;
+      name=recipes[scope][0];rows.push([share*sys.reserves.l5,scope]);
     }else if(scope==='asteroids'){
       name='Loose belt + dwarf';addRegion(scope);
       sys.bodies.filter(x=>x.region===scope).forEach(addBody);

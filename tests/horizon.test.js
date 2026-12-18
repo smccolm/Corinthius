@@ -75,7 +75,30 @@ test('Clover Point labels include faint and closely spaced planets in full dayli
   const st=H.sample(s),cam=H.camera(187,49,.96,807,778);
   assert.ok(st.sun.alt>30);
   const labels=H.skyLabels(st.objects,cam,807,778,name=>name.length*7);
-  assert.deepEqual(labels.map(t=>t.name).sort(),['Giant I','Protoplanet I','Rocky I','Sun']);
+  assert.deepEqual(labels.map(t=>t.name).sort(),['Giant I','L5 reserve','Protoplanet I','Rocky I','Sun']);
+});
+test('the evening shortcut resolves two true L5 directions with a single shared pointer',()=>{
+  const s=model();
+  for(const day of [0,105,230,-95,31308]){
+    s.day=day;
+    const at=H.doubleEvening(s,null,false);
+    assert.ok(at>day&&at<=day+14);
+    const st=H.sample({...s,day:at}),r=st.reserve;
+    assert.ok(r.alt>4&&st.sun.alt < -8&&st.obs.solarHour>12);
+    assert.ok(r.separation*60>1.8&&r.separation*60<2.31);
+    near(O.separation(st.sun.dir,r.dir),60,.2);
+    const cam=H.camera(r.az,r.apparent,120,807,778);
+    const [a,b]=r.lights.map(l=>cam.project(l.dir));
+    const pixels=Math.hypot(a.x-b.x,a.y-b.y);
+    near(pixels,2*cam.f*Math.tan(r.separation*O.deg/2),1e-6);
+    const labels=H.skyLabels(st.objects,cam,807,778,n=>7*n.length);
+    assert.deepEqual(labels.map(l=>l.name),['L5 reserve']);
+    assert.ok(labels[0].r>pixels/2);
+    assert.equal(H.doubleEvening(s,null,false),at);
+  }
+  s.reserves={l5:0};
+  assert.equal(H.sample(s).reserve,null);
+  assert.equal(H.doubleEvening(s,null),null);
 });
 test('stack overlapping names, keep edge labels clear of controls and omit objects outside the sky view',()=>{
   const cam=H.camera(180,5,1,320,240);

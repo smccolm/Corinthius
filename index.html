@@ -55,6 +55,7 @@
       <div id="homeViews" hidden>
         <button id="solarView">1 AU</button>
         <button id="moonView">Moon orbit</button>
+        <button id="reserveView" title="Inspect the binary L5 reserve at true scale">L5</button>
         <button id="globeView">Globe</button>
         <button id="shoreView" title="Stand six feet above Clover Point in Victoria, BC">Victoria</button>
       </div>
@@ -125,6 +126,8 @@
         <button id="night" title="Jump to late twilight">Night</button>
       </div>
       <button id="watchShower" title="Seek dark skies near the next crossing and play at real time">Next visible shower <span aria-hidden="true">↗</span></button>
+      <button id="watchReserve" title="Pause on a favorable evening and center L5 at high zoom">Double evening star <span aria-hidden="true">↗</span></button>
+      <output id="pairSight" hidden></output>
       <div id="localShower"></div>
       <div id="shoreNotice" role="status"></div>
       <div class="shoreLine skyHead"><h2 class="kicker">Look around</h2><button id="zenith">Look up</button></div>
@@ -139,7 +142,7 @@
       </div>
       <div class="shoreLine skySettings">
         <label><input type="checkbox" id="localWeather"> Weather</label>
-        <label title="Mark the planets and Moon above the horizon, even in daylight or behind clouds and terrain."><input type="checkbox" id="skyNames"> Planet labels</label>
+        <label title="Mark the planets, Moon and binary L5 reserve above the horizon, even in daylight or behind clouds and terrain."><input type="checkbox" id="skyNames"> Planet labels</label>
         <label title="Mark the Sun above the horizon, even behind clouds and terrain."><input type="checkbox" id="sunLabel"> Sun label</label>
       </div>
       <canvas id="compass" width="500" height="390" aria-label="Sky compass, north up. Click to aim. The center is directly overhead."></canvas>
@@ -221,6 +224,13 @@
       <p class="muted">Numbers follow day-zero distance order. Velocities share a local frame and edits apply from day zero. Positive radial velocity means receding. Longitude runs from +X toward +Y. North is +Z.</p>
     </section>
     <div id="orbitPanel">
+    <section id="reserveInfo" hidden>
+      <h2 class="kicker">L5 · Binary reserve</h2>
+      <button class="shoreLine" id="l5Metal"><span>Metal</span><span id="metalMass"></span></button>
+      <button class="shoreLine" id="l5Silicate"><span>Silicate</span><span id="silicateMass"></span></button>
+      <p id="pairOrbit"></p>
+      <button id="reserveSky">See from Clover Point <span aria-hidden="true">↗</span></button>
+    </section>
     <div id="tabs">
       <button id="motion" aria-pressed="true">Motion</button>
       <button id="elements" aria-pressed="false">Elements</button>
@@ -324,7 +334,8 @@
   <p>Cloud formations move with trade winds and westerlies and evolve as the tropical rain belt migrates. This is a designed cycle based on modern Earth analogues. Tracks, winds, snow and ice are illustrative. The calendar follows mean orbital phase even after orbit edits. It does not predict climate.</p>
   <p class="muted">An AI-assisted adaptation of NASA’s Blue Marble (Terra/MODIS, Reto Stöckli, NASA/GSFC). Earth Clouds by Solar System Scope, CC BY 4.0. Sources and modifications are in Licenses/Surface.md.</p>
   <p>Rocky II supplied 1.32 Earth masses. Corinthius takes one Earth mass at 1 AU and its Moon takes 0.0123. The rest is split between the L5 reserve (99%) and the meteor belt (1%). Choose a ledger entry to inspect it. Motion edits are independent experiments after construction.</p>
-  <p><b>L5.</b> The reserve follows 60° behind Corinthius in its orbital plane. Station keeping is prescribed. The cloud shows stored material, with its spread exaggerated. Its gravity and internal collisions are omitted.</p>
+  <p><b>L5.</b> Choose Corinthius → L5 to see the metal and silicate stores at true scale. Their shared center follows 60° behind Corinthius by station keeping. The circular binary orbit uses their combined mass and a 100,000 km separation. The two stores share one inventory. The enlarged maps exaggerate their spacing. Perturbations, mass transfer and tidal evolution are omitted.</p>
+  <p><b>Double evening star.</b> In Victoria this button finds a favorable evening in the next two weeks, pauses and centers the pair. Press play to watch the pair move across a fixed field of view. Turn on Planet labels to mark both lights with one pointer. At wide angles the lights blend. Zoom in to see them separate, up to about 2.3 arcminutes at the original orbit. Their colors and reflectivities are illustrative.</p>
   <p><b>Meteor showers.</b> Dust and chunks orbit between 1 and 1.31 AU. Four inclined streams intersect the planet’s path at perihelion. Previous and Next jump to local peaks. The bar shows relative density where the planet passes through a stream, assuming a 0.006 AU half-width. Try one day per second. Moon orbit shows the encounter up close. Streaks illustrate the flow. No impact counts, atmospheric filtering or drones are simulated.</p>
   <p><b>Moon.</b> The lunar orbit has a semimajor axis of 384,400 km and tilts 5.145° to Corinthius’s orbit around the star. The planet starts with a 24.2° tilt. The Moon’s pole leans 1.535° to the opposite side of orbital north. Both poles here refer to the plane around the star.</p>
   <p><b>Moon orbit.</b> True scale shows both bodies circling their shared center of mass. The 1 AU map exaggerates body size and separation. Near side looks from the center of Corinthius. Toggle Daylight for the phase lit by the star. The texture is NASA’s LRO CGI Moon Kit. Spin matches the mean lunar month, so the eccentric orbit and tilted axis reveal a small rocking motion. The month includes an average stellar tide. Individual solar perturbations and eclipses are omitted.</p>

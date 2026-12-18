@@ -267,7 +267,8 @@ function createCoast(){
   }
   function objects(sys,st,cam,w,h,sphere){
     const sunAlt=st.sun.alt;
-    for(const b of [...st.planets,st.moon]){
+    const lights=st.reserve?.lights??[];
+    for(const b of [...st.planets,...lights,st.moon]){
       if(b.apparent+b.size<0)continue;
       const p=cam.project(b.dir);
       if(!p)continue;
@@ -286,6 +287,19 @@ function createCoast(){
         sphere(c,m,a,x,y,r,view,view(b.light));
         c.restore();
         c.globalAlpha=1;
+      }else if(lights.includes(b)){
+        // A point spread around each true sightline. In a wide field
+        // the two images blend naturally, without moving the lights apart.
+        const light=smooth((-sunAlt-.7)/7)*b.glow;
+        if(light<.01)continue;
+        c.save();
+        c.globalCompositeOperation='lighter';
+        c.globalAlpha=.36*light;
+        glow(x,y,10+3*r,b.color);
+        c.globalAlpha=light;
+        glow(x,y,4+1.5*r,b.color);
+        c.fillStyle='#fffcf1';c.beginPath();c.arc(x,y,Math.max(1,r),0,TAU);c.fill();
+        c.restore();
       }else{
         const light=smooth((-sunAlt-1)/7)*Math.min(1,b.glow*2.6+.025);
         if(light<.015)continue;
@@ -570,6 +584,8 @@ function createCoast(){
     }
     if(ui.skyNames||ui.sunLabel)drawNames(ctx,st,ui,w,h,reserved);
     ctx.restore();
+    const pair=st.reserve&&st.reserve.apparent>=0&&cam.project(st.reserve.dir);
+    st.reserveInView=!!pair&&pair.x>=0&&pair.x<W&&pair.y>=0&&pair.y<H;
     st.fov=cam.fov;return st;
   }
   function precipitation(ctx,t,w,h,rain,snow,drift){

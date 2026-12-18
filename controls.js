@@ -5,7 +5,7 @@
   const rates=[1/86400,1/1440,1/144,1/24,1/6,1/2,1,7,30,90,365.25,3652.5,36525,365250];
   const units=['1 sec','1 min','10 min','1 hour','4 hours','12 hours','1 day','7 days',
     '30 days','90 days','1 year','10 years','100 years','1,000 yr'];
-  const views=['system','scale','inner','orbit','globe','shore','2','3','4','17','26','lightbox'], initial=()=>({
+  const views=['system','scale','inner','orbit','l5','globe','shore','2','3','4','17','26','lightbox'], initial=()=>({
     selected:2,view:'orbit',pitch:57,yaw:0,zoom:1,warp:6,linear:false,labels:true,paths:true,
     swarm:false,precession:true,history:false,chemistry:false,scope:'body',highlight:'',trace:false,
     starId:1,observer:0,grid:true,starLabels:true,trails:true,gravity:true,population:'all',binaryMap:false,
@@ -41,17 +41,26 @@
     ];
   }
   const fmt=x=>x===0 ? '0' : x<.0001 ? x.toExponential(2) : Number(x.toPrecision(6)).toLocaleString('en-US',{maximumSignificantDigits:7});
-  for(const [key,[name]] of Object.entries(Elements.reservoirs)) $('scope').add(new Option(name,key));
+  const stores=['l5Metal','l5Silicate'];
+  for(const [key,[name]] of Object.entries(Elements.reservoirs)){
+    $('scope').add(new Option(name,key));
+    if(key==='l5')for(const id of stores){
+      $('scope').add(new Option(Elements.recipes[id][0],id));
+      $(id).onclick=()=>inspectReserve('l5',id);
+    }
+  }
   $('highlight').add(new Option('None',''));
   for(const [key,name] of Object.entries(Elements.names)) $('highlight').add(new Option(name,key));
   function showChemistry(){
     $('elements').setAttribute('aria-pressed',ui.chemistry);
     $('motion').setAttribute('aria-pressed',!ui.chemistry);
-    $('motionPanel').hidden=ui.chemistry;
-    $('elementPanel').hidden=!ui.chemistry;
-    $('legend').hidden=ui.view==='lightbox'||ui.view==='globe'||shoreMode()||faceView()||!ui.chemistry||!ui.highlight;
+    const inventory=ui.chemistry||ui.view==='l5';
+    $('motionPanel').hidden=inventory;
+    $('elementPanel').hidden=!inventory;
+    $('legend').hidden=ui.view==='lightbox'||ui.view==='globe'||ui.view==='l5'||shoreMode()||faceView()||!ui.chemistry||!ui.highlight;
     dirty=true;
-    if(!ui.chemistry)return;
+    if(!inventory)return;
+    for(const id of stores)$(id).setAttribute('aria-pressed',ui.scope===id);
     $('highlight').value=ui.highlight;
     $('trace').checked=ui.trace;
     $('unitShare').textContent=ui.trace?'By mass':'Mass %';
@@ -166,7 +175,7 @@
     $('warp').setAttribute('aria-valuetext',units[ui.warp]+' per second');
   }
   const rootGiant=()=>Number(ui.view)>4 ? sys.bodies[Number(ui.view)].parent : Number(ui.view)===2?0:Number(ui.view)||0;
-  const homeView=()=>ui.view==='orbit'||ui.view==='2'||ui.view==='globe'||shoreMode();
+  const homeView=()=>ui.view==='orbit'||ui.view==='l5'||ui.view==='2'||ui.view==='globe'||shoreMode();
   const systemScale=()=>ui.view==='scale';
   function ledger(){
     const planet=sys.bodies[2],moon=sys.bodies[planet.moon];
@@ -178,12 +187,20 @@
     ui.view=local?'2':'orbit';ui.swarm=false;fit();
     select(sys.bodies[local?sys.bodies[2].moon:2]);
   }
-  function inspectReserve(scope){
+  function inspectReserve(scope,material){
+    if(scope==='l5'&&sys.reserves.l5>0){
+      if(ui.view!=='l5'){
+        ui.view='l5';ui.selected=2;ui.swarm=false;fit();
+      }
+      ui.scope=material||'l5';showView();editor();
+      return;
+    }
     if(ui.view!=='orbit'&&!systemScale())homeMap(false);
     ui.chemistry=true;ui.scope=scope;showChemistry();
     $('scope').scrollIntoView({block:'nearest'});
   }
   $('toPlanet').onclick=$('solarView').onclick=()=>homeMap(false);
+  $('reserveView').onclick=()=>inspectReserve('l5');
   $('toMoon').onclick=$('moonView').onclick=()=>homeMap(true);
   const faceView=()=>ui.view==='2'&&ui.lunar==='face';
   for(const mode of ['Orbit','Scale','Face'])$('lunar'+mode).onclick=()=>{
@@ -195,21 +212,25 @@
   const compassPoints=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
   const heading=az=>compassPoints[Math.round(Orbits.wrap(az)/22.5)%16];
   const degrees=n=>Math.round(n)+'°';
-  const shoreBodies=[0,sys.bodies[2].moon,1,3,4];
-  const dotColor=id=>id===0?'#ffd080':sys.bodies[id].color;
+  const shoreBodies=[0,sys.bodies[2].moon,'l5',1,3,4];
+  const dotColor=id=>id==='l5'?'#ffce94':id===0?'#ffd080':sys.bodies[id].color;
   const compass=$('compass');
   const sights=shoreBodies.map(id=>{
     const btn=document.createElement('button');
     const cols=Array.from({length:3},()=>document.createElement('span'));
     const mark=document.createElement('i');mark.style.background=dotColor(id);
-    cols[0].append(mark,id===sys.bodies[2].moon?'Moon':id?sys.bodies[id].name:'Sun');
+    cols[0].append(mark,id==='l5'?'L5 reserve':id===sys.bodies[2].moon?'Moon':id?sys.bodies[id].name:'Sun');
     btn.append(...cols);$('sights').append(btn);
-    btn.onclick=()=>{
-      const obj=Horizon.sample(sys).objects.find(b=>b.id===id);
-      aim(obj.az,obj.apparent);
-    };
+    btn.onclick=()=>faceObject(id);
     return {id,btn,cols};
   });
+  // Take a single bearing. Playback moves the sky past the fixed camera.
+  function faceObject(id){
+    const obj=Horizon.sample(sys).objects.find(b=>b.id===id);
+    if(!obj)return;
+    if(id==='l5')ui.zoom=120;
+    aim(obj.az,obj.apparent);
+  }
   function aim(az,alt){
     ui.yaw=Orbits.wrap(az);ui.pitch=clamp(alt,-90,90);dirty=true;
   }
@@ -323,6 +344,14 @@
   }
   $('sunrise').onclick=()=>watch('rise');$('sunset').onclick=()=>watch('set');
   $('night').onclick=()=>watch('night');$('watchShower').onclick=()=>watch('shower');
+  $('watchReserve').onclick=$('reserveSky').onclick=()=>{
+    if(!shoreMode())$('shoreView').click();
+    const day=scene.doubleEvening(sys,ui.localWeather);
+    $('shoreNotice').textContent=day===null?'No evening view of L5 in the next two weeks.':'';
+    if(day===null)return;
+    jump(day);
+    faceObject('l5');ui.warp=0;showRate();
+  };
   function drawCompass(st){
     const c=compass.getContext('2d'),D=Orbits.deg;
     c.setTransform(2,0,0,2,250,195);c.clearRect(-125,-98,250,196);
@@ -365,6 +394,9 @@
     lastTide=st.tide;
     drawTide(lastTide);
     $('season').textContent=st.weather.season;
+    $('watchReserve').disabled=!st.reserve;
+    $('pairSight').hidden=!st.reserveInView;
+    if(st.reserveInView)$('pairSight').textContent='L5 separation · '+(st.reserve.separation*60).toFixed(2)+'′';
     $('localShower').textContent=st.event.intensity?'Stream '+st.event.stream.name+' · '+Math.round(100*st.event.intensity)+'%'+
       (sun>-6?' · daylight':st.radiants.length?' · radiant '+heading(st.radiants[0].az):' · below horizon'):'';
     $('mapTitle').textContent='Victoria · '+clock+(ui.pitch<5?' · '+metres(st.tide.height):'');
@@ -380,6 +412,8 @@
     }
     for(const {id,btn,cols} of sights){
       const b=st.objects.find(item=>item.id===id);
+      btn.hidden=!b;
+      if(!b)continue;
       btn.disabled=b.apparent+b.size<0;
       btn.title=btn.disabled?'Below the horizon':'Face '+b.name;
       cols[1].textContent=degrees(Math.round(b.az)%360)+' '+heading(b.az);
@@ -613,7 +647,19 @@
     $('systemViews').hidden=tab!=='system';
     $('enlarged').setAttribute('aria-pressed',ui.view==='system');
     $('systemScale').setAttribute('aria-pressed',systemScale());
-    $('scaleInfo').hidden=$('ruler').hidden=!systemScale();
+    const binary=ui.view==='l5';
+    $('scaleInfo').hidden=!systemScale();
+    $('ruler').hidden=!systemScale()&&!binary;
+    $('orbitPanel').classList.toggle('reserve',binary);
+    $('reserveView').setAttribute('aria-pressed',binary);
+    $('reserveView').disabled=!sys.reserves.l5;
+    $('reserveInfo').hidden=!binary;
+    if(binary){
+      const pair=Orbits.l5Pair(sys);
+      $('metalMass').textContent=fmt(pair.parts[0].mass)+' Earths';
+      $('silicateMass').textContent=fmt(pair.parts[1].mass)+' Earths';
+      $('pairOrbit').textContent=fmt(pair.separation)+' km apart · '+pair.days.toFixed(2)+' days per orbit';
+    }
     $('construction').hidden=$('homeViews').hidden=!homeView();
     $('solarView').setAttribute('aria-pressed',ui.view==='orbit');
     $('moonView').setAttribute('aria-pressed',ui.view==='2');
@@ -627,6 +673,7 @@
     $('ground').checked=ui.ground;
     for(const key of ['clouds','daylight'])$(key).setAttribute('aria-pressed',ui[key]);
     for(const key of ['paths','history','labels'])$(key).parentElement.hidden=close||faceView();
+    if(binary)$('history').parentElement.hidden=true;
     $('linear').parentElement.hidden=homeView()||systemScale();
     $('satellites').hidden=!host;
     $('regular').setAttribute('aria-pressed',!nested&&!ui.swarm);
@@ -645,6 +692,7 @@
       $('mapDetail').textContent='';
     }
     if(homeView())$('mapDetail').textContent=ui.view==='orbit'?'1–1.31 AU · Moon spacing enlarged':'Linear distance · enlarged bodies';
+    if(binary){$('mapTitle').textContent='L5 reserve · 1:1 scale';$('mapDetail').textContent='';}
     if(close)$('mapDetail').textContent='Earth 10,000 years ago · reconstruction';
     if(ui.view==='2'&&ui.lunar==='scale')$('mapDetail').textContent='True scale · shared center of mass';
     if(faceView())$('mapDetail').textContent=ui.moonLight?'From Corinthius · daylight':'From Corinthius · stellar lighting';
@@ -728,6 +776,9 @@
     $('diameter').textContent='Diameter '+fmt(d)+' km';
     $('pixelSize').textContent=Number(px.toPrecision(3))+' px across';
     $('focusBody').disabled=d===0;
+    updateRuler(kmPerPixel);
+  }
+  function updateRuler(kmPerPixel){
     const unit=kmPerPixel>=Orbits.AU/1000?Orbits.AU:1;
     const target=Math.min(126,sky.clientWidth*.21)*kmPerPixel/unit;
     const power=10**Math.floor(Math.log10(target));
@@ -798,7 +849,7 @@
     if(drag?.id!==e.pointerId)return;
     if(!drag.moved&&!shoreMode()){
       const box=sky.getBoundingClientRect(),b=scene.pick(e.clientX-box.left,e.clientY-box.top);
-      if(b?.reserve)inspectReserve(b.reserve);
+      if(b?.reserve)inspectReserve(b.reserve,ui.view==='l5'?b.material:null);
       else if(b)skyMode()?chooseStar(b.id,false):select(b);
     }
     drag=null;
@@ -834,7 +885,7 @@
     }
   };
   $('save').onclick=()=>{
-    const url=URL.createObjectURL(new Blob([JSON.stringify({version:12,sys,ui})],{type:'application/json'}));
+    const url=URL.createObjectURL(new Blob([JSON.stringify({version:13,sys,ui})],{type:'application/json'}));
     const a=document.createElement('a');a.href=url;a.download='corinthius-day-'+Math.floor(sys.day)+'.json';a.click();
     setTimeout(()=>URL.revokeObjectURL(url),10000);
   };
@@ -846,7 +897,7 @@
       const within=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi;
       ok(file.size<512000);
       const data=JSON.parse(await file.text()),next=createSystem(),cfg=initial();
-      ok([1,2,3,4,5,6,7,8,9,10,11,12].includes(data.version) && within(data.sys.day,-1e7,1e7) && within(data.sys.dustOffset,-1e10,1e10));
+      ok(Number.isInteger(data.version)&&within(data.version,1,13)&&within(data.sys.day,-1e7,1e7)&&within(data.sys.dustOffset,-1e10,1e10));
       next.day=data.sys.day;next.dustOffset=data.sys.dustOffset;
       if(data.version>=4){
         const validVector=v=>Array.isArray(v)&&v.length===3&&v.every(x=>within(x,-maxSpeed,maxSpeed));
@@ -910,6 +961,7 @@
       ok(views.includes(cfg.view)&&Number.isInteger(cfg.selected)&&next.bodies[cfg.selected]);
       if(cfg.view==='globe')ok(cfg.selected===2&&cfg.zoom<=2.5);
       if(cfg.view==='shore')ok(cfg.zoom>=.65);
+      if(cfg.view==='l5')ok(next.reserves.l5>0);
       ok(Number.isInteger(cfg.starId)&&scene.stars[cfg.starId-1]);
       ok(populations.has(cfg.population)&&scene.matches(scene.stars[cfg.starId-1],cfg.population));
       ok(Number.isInteger(cfg.observer)&&next.bodies[cfg.observer]?.parent===0);
@@ -933,7 +985,8 @@
       }else if(st&&skyMode()){
         updateSky(st);
       }else if(st) {
-        if(homeView())updateShower(st.encounter);
+        if(ui.view==='l5')updateRuler(st.kmPerPixel);
+        else if(homeView())updateShower(st.encounter);
         if(ui.view==='globe')updateWeather(st.weather);
         if(!b.id)$('context').textContent=describe(b);
         $('period').textContent=b.id ? periodLabel(Orbits.period(b,sys.bodies)/b.rate) : 'G2 V';

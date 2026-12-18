@@ -77,6 +77,14 @@ dd{margin:0 0 5px;font:14px/1.4 Consolas,monospace}
 #homeViews button,#systemViews button,#surfaceTools button{font-size:12px;padding:4px 10px;min-height:31px}
 #surfaceTools button,#lunarTools button{font-size:11px;min-height:27px;padding:3px 8px}
 #construction{margin-bottom:14px}
+#orbitPanel.reserve :is(#tabs,#body,#details,#context,#encounter){display:none}
+#reserveInfo .kicker{color:var(--mint)}
+#reserveInfo .shoreLine,#pairOrbit{font-size:13px}
+#reserveInfo .shoreLine{width:100%}
+#reserveInfo .shoreLine span+span{font-family:Consolas,monospace}
+#metalMass{color:#ffc887}
+#silicateMass{color:#bcdbff}
+#pairOrbit{color:var(--quiet);margin:8px 0 12px}
 #weather{margin:0 0 14px;padding:12px;border-radius:9px;border:1px solid #304458;background:#0a141e;font-size:12px;color:#b8c9da}
 .weatherHead,.weatherDate,.icePair,#centerStorm{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .weatherHead strong{color:var(--mint);font-size:14px;font-weight:500}
@@ -257,8 +265,10 @@ dialog b{color:var(--mint)}
 #waterline{color:var(--mint)}
 .skips{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:12px 0 5px}
 #shorePanel button{font-size:13px;padding:5px 7px;min-height:30px}
-#watchShower{display:flex;width:100%;justify-content:space-between;align-items:center;color:var(--mint)}
-#watchShower span{font-size:16px;line-height:1}
+#watchShower,#watchReserve,#reserveSky{display:flex;width:100%;justify-content:space-between;align-items:center;color:var(--mint)}
+#watchShower span,#watchReserve span,#reserveSky span{font-size:16px;line-height:1}
+#watchReserve{margin-top:5px}
+#pairSight{display:block;font-size:12px;color:var(--amber);margin-top:7px}
 #localShower,#shoreNotice{font-size:12px;margin-top:6px}
 #localShower:empty,#shoreNotice:empty{display:none}
 .skyHead{border-top:1px solid var(--line);padding-top:10px;margin-top:13px}
@@ -288,7 +298,7 @@ body.expanded #scene{flex:1}
 body.expanded #scene nav,body.expanded #homeViews,body.expanded .map-note,body.expanded #camera{display:none}
 body.expanded #wide{top:13px;opacity:.6}
 body.expanded #wide:hover{opacity:1}
-@container(max-width:810px){
+@container(max-width:850px){
   #homeViews{left:10px;right:auto;top:60px}
   #lunarTools,#surfaceTools,#wide{right:10px;top:61px}
 }
